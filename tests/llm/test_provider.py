@@ -287,6 +287,7 @@ class TestSkeletonImplementationsContract:
     def test_constructors_take_config_without_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
         OpenAIProvider(PrettyConfig())  # constructs without exceptions
         AnthropicProvider(PrettyConfig())

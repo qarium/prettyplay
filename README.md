@@ -445,8 +445,9 @@ An invalid setting fails loudly with a `ConfigurationError`: one line per
 setting — the name, the received value and the allowed values.
 
 LLM API keys are never stored in the config file: they come only from the
-environment — `OPENAI_API_KEY` for openai, `ANTHROPIC_API_KEY` for anthropic —
-and are read lazily on the first request.
+environment — `OPENAI_API_KEY` for openai, `ANTHROPIC_API_KEY` or
+`ANTHROPIC_AUTH_TOKEN` for anthropic (the Bearer credential; the API key wins
+when both are set) — and are read lazily on the first request.
 
 ### Dialogs
 

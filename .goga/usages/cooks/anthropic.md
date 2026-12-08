@@ -6,14 +6,22 @@ Practices for the official `anthropic` SDK within prettyplay. Target audience: i
 
 ## Client initialization — secrets from env only
 
-API keys are read from environment variables, never from repository files (ADR-13):
+API keys are read from environment variables, never from repository files (ADR-13). Anthropic accepts two credential channels in the SDK precedence order — the API key first, then the auth token (the Bearer credential); exactly one of them is passed to the SDK:
 
 ```python
 import os
 
 import anthropic
 
-client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"], max_retries=0)
+api_key = os.environ.get("ANTHROPIC_API_KEY")
+auth_token = os.environ.get("ANTHROPIC_AUTH_TOKEN")
+
+if api_key:  # the SDK precedence: the API key shadows the auth token
+    client = anthropic.Anthropic(api_key=api_key, max_retries=0)
+elif auth_token:
+    client = anthropic.Anthropic(auth_token=auth_token, max_retries=0)
+else:
+    raise LLMUnavailableError("llm unavailable: anthropic: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is not set")
 ```
 
 `max_retries=0` is mandatory: all transport retry control is centralized in the retry mechanism of the llm cell — the SDK never resends a request on its own, so the configured attempt limit is also the actual limit of request sends.

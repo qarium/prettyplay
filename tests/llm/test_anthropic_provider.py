@@ -147,6 +147,7 @@ class TestAnthropicProviderContract:
 
     def test_constructor_reads_no_env(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
         AnthropicProvider(PrettyConfig())  # constructs without exceptions — the client is lazy
 
@@ -304,6 +305,7 @@ class TestAnthropicProviderLogic:
 
     def test_anthropic_missing_api_key_surfaces_on_first_request(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
         provider = AnthropicProvider(PrettyConfig())  # does not fail — the constructor reads no env
 
@@ -632,6 +634,71 @@ class TestAnthropicProviderLogic:
 
         assert sdk.call_args.kwargs["api_key"] == "test"
         assert sdk.call_args.kwargs["base_url"] is None
+
+    def test_auth_token_constructs_client_without_api_key(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token")
+        provider = AnthropicProvider(PrettyConfig(model="claude-sonnet-4-5", base_url="https://proxy.internal/v1"))
+        client, _requests = make_client_create()
+
+        with mock.patch("prettyplay.llm.anthropic_provider.Anthropic", return_value=client) as sdk:
+            provider.classify_step_failure(
+                prompt="p",
+                user_instructions="",
+                step_text="s",
+                code="c",
+                error="e",
+                snapshot="- snap",
+                screenshot=None,
+            )
+
+        sdk.assert_called_once()
+        assert sdk.call_args.kwargs["auth_token"] == "token"  # the Bearer credential — never alongside api_key
+        assert "api_key" not in sdk.call_args.kwargs
+        assert sdk.call_args.kwargs["base_url"] == "https://proxy.internal/v1"
+
+    def test_api_key_shadows_auth_token_when_both_set(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token")
+        provider = AnthropicProvider(PrettyConfig(model="claude-sonnet-4-5"))
+        client, _requests = make_client_create()
+
+        with mock.patch("prettyplay.llm.anthropic_provider.Anthropic", return_value=client) as sdk:
+            provider.classify_step_failure(
+                prompt="p",
+                user_instructions="",
+                step_text="s",
+                code="c",
+                error="e",
+                snapshot="- snap",
+                screenshot=None,
+            )
+
+        sdk.assert_called_once()
+        assert sdk.call_args.kwargs["api_key"] == "test"  # the SDK precedence
+        assert "auth_token" not in sdk.call_args.kwargs
+
+    def test_empty_auth_token_surfaces_as_missing_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "")
+        provider = AnthropicProvider(PrettyConfig())
+
+        with (
+            mock.patch("prettyplay.llm.anthropic_provider.Anthropic") as sdk,
+            pytest.raises(LLMUnavailableError) as excinfo,
+        ):
+            provider.classify_step_failure(
+                prompt="p",
+                user_instructions="",
+                step_text="s",
+                code="c",
+                error="e",
+                snapshot="- snap",
+                screenshot=None,
+            )
+
+        assert "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is not set" in str(excinfo.value)
+        sdk.assert_not_called()
 
     def test_classification_parses_verdict_line(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -1158,6 +1225,7 @@ class TestAnthropicProviderTransportWiring:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
         provider = AnthropicProvider(PrettyConfig())
         sleeps: list[float] = []
