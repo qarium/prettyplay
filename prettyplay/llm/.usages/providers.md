@@ -12,7 +12,7 @@ config = PrettyConfig(provider="anthropic", model="claude-sonnet-4-5")
 provider = create_provider(config)
 ```
 
-The provider is a project setting: openai or anthropic; env override PRETTYPLAY_PROVIDER. API keys come only from environment variables: OPENAI_API_KEY for openai, ANTHROPIC_API_KEY for anthropic.
+The provider is a project setting: openai or anthropic; env override PRETTYPLAY_PROVIDER. Credentials come only from environment variables: OPENAI_API_KEY for openai; ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN (the Bearer credential) for anthropic — the API key wins when both are set, exactly one credential reaches the SDK client, and both missing raises LLMUnavailableError on the first request.
 
 ## Models
 

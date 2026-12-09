@@ -373,7 +373,7 @@ Annotations: |
       The LLM provider instance, created lazily on first access via `create_provider`.
 
       Requirements:
-      - Constructing the runtime never requires LLM credentials: a missing key surfaces as the infrastructure failure on the first generation or classification request
+      - Constructing the runtime never requires LLM credentials: missing credentials surface as the infrastructure failure on the first generation or classification request
   methods:
     "open_page() -> page: PageFacade": |
       Open a fresh isolated browser context and return its page handle — the internal runtime plumbing handle of the test page; one per test. The run_on_page escape hatch of the facade delegates to its run primitive.

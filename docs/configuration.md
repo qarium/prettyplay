@@ -482,8 +482,9 @@ type — see [Failure taxonomy](reference/failure-taxonomy.md) and
 ## Rules
 
 - LLM API keys are never stored in the config file — secrets come only from
-  environment variables: `OPENAI_API_KEY` for openai, `ANTHROPIC_API_KEY` for
-  anthropic
+  environment variables: `OPENAI_API_KEY` for openai, `ANTHROPIC_API_KEY` or
+  `ANTHROPIC_AUTH_TOKEN` for anthropic (the Bearer credential; the API key
+  wins when both are set)
 - Invalid configuration fails loudly: `ConfigurationError` names the setting,
   the received value and the allowed values; the raw pydantic error stays
   chained for debugging

@@ -320,7 +320,7 @@ class TestAnthropicProviderLogic:
                 screenshot=None,
             )
 
-        assert "ANTHROPIC_API_KEY" in str(excinfo.value)
+        assert "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is not set" in str(excinfo.value)  # both variables
 
     def test_classification_unparsable_defaults_to_incurable(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
@@ -677,6 +677,27 @@ class TestAnthropicProviderLogic:
         sdk.assert_called_once()
         assert sdk.call_args.kwargs["api_key"] == "test"  # the SDK precedence
         assert "auth_token" not in sdk.call_args.kwargs
+
+    def test_empty_api_key_falls_back_to_the_auth_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "")
+        monkeypatch.setenv("ANTHROPIC_AUTH_TOKEN", "token")
+        provider = AnthropicProvider(PrettyConfig(model="claude-sonnet-4-5"))
+        client, _requests = make_client_create()
+
+        with mock.patch("prettyplay.llm.anthropic_provider.Anthropic", return_value=client) as sdk:
+            provider.classify_step_failure(
+                prompt="p",
+                user_instructions="",
+                step_text="s",
+                code="c",
+                error="e",
+                snapshot="- snap",
+                screenshot=None,
+            )
+
+        sdk.assert_called_once()
+        assert sdk.call_args.kwargs["auth_token"] == "token"  # an empty API key is no credential — the token is used
+        assert "api_key" not in sdk.call_args.kwargs
 
     def test_empty_auth_token_surfaces_as_missing_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -1243,6 +1264,6 @@ class TestAnthropicProviderTransportWiring:
                 screenshot=None,
             )
 
-        assert "ANTHROPIC_API_KEY" in str(excinfo.value)
-        assert sleeps == []  # parity: the missing-key error never enters the retry loop
+        assert "ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is not set" in str(excinfo.value)  # both variables
+        assert sleeps == []  # parity: the missing-credentials error never enters the retry loop
         assert caplog.records == []
