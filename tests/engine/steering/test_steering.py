@@ -24,7 +24,7 @@ from prettyplay.engine.attempts import (
 )
 from prettyplay.engine.compliance import COMPLIANCE_PROMPT
 from prettyplay.engine.generator import SYSTEM_PROMPT as ENGINE_SYSTEM_PROMPT
-from prettyplay.engine.renderer import PreparedStep, StepMemory
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory
 from prettyplay.engine.steering.steering import SYSTEM_PROMPT
 from prettyplay.engine.text import format_step_error
 from prettyplay.failures import ComplianceVerdictError, FailureVerdict, IncurableStepError, LLMUnavailableError
@@ -170,6 +170,7 @@ class FakeProvider:
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,

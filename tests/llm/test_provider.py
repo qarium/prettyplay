@@ -7,6 +7,7 @@ from unittest import mock
 
 import pytest
 from prettyplay.config import PrettyConfig
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.llm import AnthropicProvider, LLMProvider, OpenAIProvider, ScenarioStep, create_provider
 
 GENERATE_STEP_CODE_PARAMS = [
@@ -19,6 +20,7 @@ GENERATE_STEP_CODE_PARAMS = [
     "group_prompt",
     "inputs",
     "declarations",
+    "dynamics",
     "snapshot",
     "structure",
     "page_url",
@@ -58,6 +60,7 @@ CHECK_INSTRUCTION_COMPLIANCE_PARAMS = [
     "step_type",
     "inputs",
     "declarations",
+    "dynamics",
     "code",
     "attempt_history",
     "structure",
@@ -153,7 +156,8 @@ class TestLLMProviderContract:
             assert names[names.index("previous_steps") + 1] == "group_prompt", owner.__name__
             assert names[names.index("group_prompt") + 1] == "inputs", owner.__name__
             assert names[names.index("inputs") + 1] == "declarations", owner.__name__
-            assert names[names.index("declarations") + 1] == "snapshot", owner.__name__
+            assert names[names.index("declarations") + 1] == "dynamics", owner.__name__
+            assert names[names.index("dynamics") + 1] == "snapshot", owner.__name__
             for name in ("step_type", "group_prompt", "attempt_history", "recommendation", "guidance"):
                 assert parameters[name].default is inspect.Signature.empty, (owner.__name__, name)
 
@@ -163,11 +167,18 @@ class TestLLMProviderContract:
             names = list(parameters)
 
             assert parameters["instruction"].annotation is str, owner.__name__
-            assert parameters["inputs"].annotation == dict[str, str], owner.__name__
+            assert parameters["inputs"].annotation == dict[str, object], owner.__name__
             assert parameters["declarations"].annotation == list[str], owner.__name__
             assert "step" + "_text" not in names, owner.__name__  # the dead slot name, assembled — no literal
             for name in ("instruction", "inputs", "declarations"):
                 assert parameters[name].default is inspect.Signature.empty, (owner.__name__, name)
+
+    def test_generate_step_code_signature_carries_dynamics_after_declarations(self) -> None:
+        for owner in (LLMProvider, OpenAIProvider, AnthropicProvider):
+            parameters = inspect.signature(owner.generate_step_code).parameters
+
+            assert parameters["dynamics"].annotation == list[DynamicBinding], owner.__name__
+            assert parameters["dynamics"].default is inspect.Signature.empty, owner.__name__
 
     def test_generate_step_code_signature_drops_the_removed_regeneration_inputs(self) -> None:
         for owner in (LLMProvider, OpenAIProvider, AnthropicProvider):
@@ -184,14 +195,22 @@ class TestLLMProviderContract:
 
             assert parameters["instruction"].annotation is str, owner.__name__
             assert parameters["step_type"].annotation is str, owner.__name__
-            assert parameters["inputs"].annotation == dict[str, str], owner.__name__
+            assert parameters["inputs"].annotation == dict[str, object], owner.__name__
             assert parameters["declarations"].annotation == list[str], owner.__name__
             assert parameters["attempt_history"].annotation == list[str], owner.__name__
             assert names[names.index("step_type") + 1] == "inputs", owner.__name__
             assert names[names.index("inputs") + 1] == "declarations", owner.__name__
-            assert names[names.index("declarations") + 1] == "code", owner.__name__
+            assert names[names.index("declarations") + 1] == "dynamics", owner.__name__
+            assert names[names.index("dynamics") + 1] == "code", owner.__name__
             for name in ("step_type", "code", "attempt_history", "instruction", "inputs", "declarations"):
                 assert parameters[name].default is inspect.Signature.empty, (owner.__name__, name)
+
+    def test_check_instruction_compliance_signature_carries_dynamics_after_declarations(self) -> None:
+        for owner in (LLMProvider, OpenAIProvider, AnthropicProvider):
+            parameters = inspect.signature(owner.check_instruction_compliance).parameters
+
+            assert parameters["dynamics"].annotation == list[DynamicBinding], owner.__name__
+            assert parameters["dynamics"].default is inspect.Signature.empty, owner.__name__
 
     def test_classify_group_failure_signature_carries_previous_steps(self) -> None:
         for owner in (LLMProvider, OpenAIProvider, AnthropicProvider):
@@ -227,6 +246,7 @@ class TestLLMProviderContract:
                 group_prompt=None,
                 inputs={},
                 declarations=[],
+                dynamics=[],
                 snapshot="- snap",
                 structure="",
                 page_url=None,
@@ -269,6 +289,7 @@ class TestLLMProviderContract:
                 step_type="action",
                 inputs={},
                 declarations=[],
+                dynamics=[],
                 code="c",
                 attempt_history=[],
                 structure="",
@@ -437,6 +458,7 @@ class TestClassificationInstructionsPlacement:
                     group_prompt=None,
                     inputs={},
                     declarations=[],
+                    dynamics=[],
                     snapshot="snap",
                     structure="",
                     page_url=None,
@@ -499,6 +521,7 @@ class TestNewInputsParity:
                     group_prompt=None,
                     inputs={},
                     declarations=[],
+                    dynamics=[],
                     snapshot="snap",
                     structure="",
                     page_url=self.PAGE_URL,
@@ -521,6 +544,7 @@ class TestNewInputsParity:
                     step_type="assertion",
                     inputs={},
                     declarations=[],
+                    dynamics=[],
                     code="def step(page) -> None:\n    ...\n",
                     attempt_history=self.ATTEMPT_RECORDS,
                     structure="",
@@ -578,6 +602,7 @@ class TestPreparedInputsParity:
                     group_prompt=None,
                     inputs={"expected": "Details"},
                     declarations=["name"],
+                    dynamics=[],
                     snapshot="snap",
                     structure="",
                     page_url="https://x",
@@ -602,6 +627,122 @@ class TestPreparedInputsParity:
             )  # the defect D1 lock — the prepared blocks directly after the STEP line
 
         assert texts[0] == texts[1]  # parity: the shared builder renders both providers identical
+
+
+class TestDynamicsRequestHygiene:
+    """Logic tests: the DYNAMICS block rides the requests, resolved values never."""
+
+    def test_generation_request_carries_dynamics_and_static_inputs_only(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "test")
+
+        provider = OpenAIProvider(PrettyConfig(model="gpt-5"))
+        client, requests = _openai_client(GENERATION_ANSWER)
+
+        with mock.patch.object(provider, "_get_client", return_value=client):
+            provider.generate_step_code(
+                prompt="p",
+                user_instructions="",
+                instruction="enter <dynamic:otp> for mode fast",
+                step_type="action",
+                previous_steps=[],
+                group_prompt=None,
+                inputs={"otp": "s3cret", "mode": "fast"},
+                declarations=[],
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+                snapshot="snap",
+                structure="",
+                page_url=None,
+                screenshot=None,
+                skill="cs",
+                attempt_history=[],
+                recommendation=None,
+                guidance=None,
+            )
+
+        text = requests[0]["messages"][-1]["content"]
+        assert "INPUTS:\nmode = fast" in text  # the static binding alone renders
+        assert "s3cret" not in text  # the resolved value never reaches the request
+        assert '- otp — a call input resolved fresh at every execution; read it as DYNAMICS["otp"]' in text
+        assert text.index("STEP:\n") < text.index("INPUTS:") < text.index("DYNAMICS:")  # the fixed order
+
+    def test_all_dynamic_inputs_omit_the_inputs_block(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "test")
+
+        provider = OpenAIProvider(PrettyConfig(model="gpt-5"))
+        client, requests = _openai_client(GENERATION_ANSWER)
+
+        with mock.patch.object(provider, "_get_client", return_value=client):
+            provider.generate_step_code(
+                prompt="p",
+                user_instructions="",
+                instruction="enter <dynamic:otp>",
+                step_type="action",
+                previous_steps=[],
+                group_prompt=None,
+                inputs={"otp": "s3cret"},
+                declarations=[],
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+                snapshot="snap",
+                structure="",
+                page_url=None,
+                screenshot=None,
+                skill="cs",
+                attempt_history=[],
+                recommendation=None,
+                guidance=None,
+            )
+
+        text = requests[0]["messages"][-1]["content"]
+        assert "INPUTS:" not in text  # empty or all-dynamic — no block at all
+        assert "DYNAMICS:" in text
+        assert "s3cret" not in text
+
+    def test_provider_dynamics_block_parity(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setenv("OPENAI_API_KEY", "test")
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+
+        texts = []
+
+        for provider, make_client in (
+            (OpenAIProvider(PrettyConfig(model="gpt-5")), _openai_client),
+            (AnthropicProvider(PrettyConfig(model="claude-sonnet-4-5")), _anthropic_client),
+        ):
+            client, requests = make_client(GENERATION_ANSWER)
+
+            with mock.patch.object(provider, "_get_client", return_value=client):
+                provider.generate_step_code(
+                    prompt="p",
+                    user_instructions="",
+                    instruction="open <dynamic:item> paying <dynamic:otp>",
+                    step_type="action",
+                    previous_steps=[],
+                    group_prompt=None,
+                    inputs={"otp": "s3cret", "mode": "fast"},
+                    declarations=["name"],
+                    dynamics=[
+                        DynamicBinding(name="otp", source="vars"),
+                        DynamicBinding(name="item", source="memory"),
+                    ],
+                    snapshot="snap",
+                    structure="",
+                    page_url=None,
+                    screenshot=None,
+                    skill="cs",
+                    attempt_history=[],
+                    recommendation=None,
+                    guidance=None,
+                )
+
+            texts.append(requests[0]["messages"][-1]["content"])
+
+        # parity: one shared builder — identical inputs render identical user text, field for field
+        assert texts[0] == texts[1]
+
+        for text in texts:
+            assert text.index("RESULTS:") < text.index("DYNAMICS:") < text.index("PREVIOUS STEPS:")
+            assert '- otp — a call input resolved fresh at every execution; read it as DYNAMICS["otp"]' in text
+            assert '- item — a memory capture; read it as DYNAMICS["item"]' in text
+            assert "s3cret" not in text
 
 
 DIAGNOSIS_ANSWER = (

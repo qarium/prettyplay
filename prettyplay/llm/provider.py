@@ -1,6 +1,7 @@
 """The unified LLM port of the library and the provider factory."""
 
 from ..config import PrettyConfig
+from ..engine.renderer import DynamicBinding
 from .models import ComplianceFinding, FailureClassification, GroupFailureClassification, ScenarioStep
 
 
@@ -15,8 +16,9 @@ class LLMProvider:
         step_type: str,
         previous_steps: list[ScenarioStep],
         group_prompt: str | None,
-        inputs: dict[str, str],
+        inputs: dict[str, object],
         declarations: list[str],
+        dynamics: list[DynamicBinding],
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -58,13 +60,23 @@ class LLMProvider:
             inputs: the call-local input bindings of the step; non-empty —
                 rendered by the provider implementations as the INPUTS block
                 immediately after the STEP line, one ``name = value`` line
-                per binding, identically in both; empty — no block.
+                per binding, identically in both; a dynamic name renders in
+                the DYNAMICS block alone, never here; empty — no block.
             declarations: the declared result names of the step; non-empty —
                 rendered by the provider implementations as the RESULTS
                 block immediately after the INPUTS block stating the result
                 contract — the code returns a dictionary of exactly the
                 declared names to non-blank strings observed on the page;
                 empty — no block, the success-without-result code form.
+            dynamics: the dynamic bindings of the step, in first-reach
+                order; non-empty — rendered by the provider implementations
+                as the DYNAMICS block immediately after the RESULTS block
+                (after the INPUTS block when no declarations), one line per
+                binding naming the source phrase and the
+                ``DYNAMICS["name"]`` access form, identically in both; the
+                INPUTS block carries the static bindings only and no
+                resolved value ever reaches the request; empty — no block,
+                the request byte-identical to the dynamics-free form.
             snapshot: the accessibility snapshot of the current page.
             structure: the rendered structural element registry of the
                 current page — one line per interactive element with its
@@ -215,8 +227,9 @@ class LLMProvider:
         user_instructions: str,
         instruction: str,
         step_type: str,
-        inputs: dict[str, str],
+        inputs: dict[str, object],
         declarations: list[str],
+        dynamics: list[DynamicBinding],
         code: str,
         attempt_history: list[str],
         structure: str,
@@ -240,12 +253,23 @@ class LLMProvider:
             inputs: the call-local input bindings of the step; non-empty —
                 rendered by the provider implementations as the INPUTS block
                 immediately after the STEP block, one ``name = value`` line
-                per binding, identically in both; empty — no block.
+                per binding, identically in both; a dynamic name renders in
+                the DYNAMICS block alone, never here; empty — no block.
             declarations: the reached capture names of the step; non-empty —
                 rendered by the provider implementations as the RESULTS block
                 immediately after the INPUTS block stating the exact-key,
                 observed non-blank string return contract, identically in
                 both; empty — no block, the success-without-result form.
+            dynamics: the dynamic bindings of the step, in first-reach
+                order; non-empty — rendered by the provider implementations
+                as the DYNAMICS block immediately after the RESULTS block
+                (after the INPUTS block when no declarations) and before
+                the ATTEMPT HISTORY block, one line per binding naming the
+                source phrase and the ``DYNAMICS["name"]`` access form,
+                identically in both; the INPUTS block carries the static
+                bindings only and no resolved value ever reaches the
+                request; empty — no block, the request byte-identical to
+                the dynamics-free form.
             code: the successfully executed candidate code.
             attempt_history: the rendered per-step attempt records — the
                 ground truth of what was already tried; non-empty — rendered
@@ -260,9 +284,9 @@ class LLMProvider:
         Returns:
             The parsed findings; an empty list means compliant — one verdict
             request per executed candidate; the block order INSTRUCTIONS
-            (when configured), STEP, the optional INPUTS and RESULTS
-            sections, ATTEMPT HISTORY, the optional PAGE STRUCTURE and CODE
-            sections.
+            (when configured), STEP, the optional INPUTS, RESULTS and
+            DYNAMICS sections, ATTEMPT HISTORY, the optional PAGE STRUCTURE
+            and CODE sections.
 
         Raises:
             NotImplementedError: the port itself carries no implementation.

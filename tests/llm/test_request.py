@@ -10,6 +10,7 @@ from unittest import mock
 import anthropic
 import openai
 import pytest
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.failures import LLMUnavailableError
 from prettyplay.llm import ScenarioStep
 from prettyplay.llm._request import (
@@ -89,6 +90,7 @@ class TestBuildFieldsTextContract:
             "group_prompt",
             "inputs",
             "declarations",
+            "dynamics",
             "snapshot",
             "structure",
             "page_url",
@@ -101,8 +103,9 @@ class TestBuildFieldsTextContract:
         assert parameters["step_type"].annotation is str
         assert parameters["previous_steps"].annotation == list[ScenarioStep]
         assert parameters["group_prompt"].annotation == str | None
-        assert parameters["inputs"].annotation == dict[str, str]
+        assert parameters["inputs"].annotation == dict[str, object]
         assert parameters["declarations"].annotation == list[str]
+        assert parameters["dynamics"].annotation == list[DynamicBinding]
         assert parameters["attempt_history"].annotation == list[str]
 
     def test_build_fields_text_drops_the_removed_regeneration_inputs(self) -> None:
@@ -125,6 +128,7 @@ class TestBuildFieldsTextStepTypeLine:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,
@@ -153,6 +157,7 @@ class TestBuildFieldsTextUserInstructions:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- button 'Войти'",
             structure="",
             page_url=None,
@@ -174,6 +179,7 @@ class TestBuildFieldsTextUserInstructions:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- button 'Войти'",
             structure="",
             page_url=None,
@@ -195,6 +201,7 @@ class TestBuildFieldsTextUserInstructions:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- tree",
             structure="",
             page_url=None,
@@ -249,14 +256,16 @@ class TestBuildComplianceFieldsContract:
             "step_type",
             "inputs",
             "declarations",
+            "dynamics",
             "attempt_history",
             "structure",
             "code",
         ]
         assert parameters["instruction"].annotation is str
         assert parameters["step_type"].annotation is str
-        assert parameters["inputs"].annotation == dict[str, str]
+        assert parameters["inputs"].annotation == dict[str, object]
         assert parameters["declarations"].annotation == list[str]
+        assert parameters["dynamics"].annotation == list[DynamicBinding]
         assert parameters["attempt_history"].annotation == list[str]
 
 
@@ -269,6 +278,7 @@ class TestBuildComplianceFields:
             "the «Welcome back» message appears",
             "assertion",
             {},
+            [],
             [],
             [ATTEMPT_RECORD],
             "",
@@ -294,6 +304,7 @@ class TestBuildComplianceFields:
             {},
             [],
             [],
+            [],
             "",
             STEP_CODE,
         )
@@ -304,7 +315,7 @@ class TestBuildComplianceFields:
         )
 
     def test_build_compliance_fields_renders_the_fixed_order_without_history(self) -> None:
-        text = build_compliance_fields("i", "s", "action", {}, [], [], "", "c")
+        text = build_compliance_fields("i", "s", "action", {}, [], [], [], "", "c")
 
         assert text == "INSTRUCTIONS:\ni\n\nSTEP TYPE: action\nSTEP:\ns\n\nCODE:\nc"  # every optional block omitted
 
@@ -323,6 +334,7 @@ class TestBuildComplianceFieldsPreparedInputs:
             "action",
             {"expected": "Details"},
             ["name"],
+            [],
             [ATTEMPT_RECORD],
             "",
             STEP_CODE,
@@ -341,11 +353,40 @@ class TestBuildComplianceFieldsPreparedInputs:
         )  # the fixed compliance order with both optional blocks inserted
 
     def test_compliance_omits_inputs_and_results_blocks_when_empty(self) -> None:
-        text = build_compliance_fields("i", "s", "action", {}, [], [ATTEMPT_RECORD], "", STEP_CODE)
+        text = build_compliance_fields("i", "s", "action", {}, [], [], [ATTEMPT_RECORD], "", STEP_CODE)
 
         assert "INPUTS" not in text  # empty bindings — no block, the success-without-result form
         assert "RESULTS" not in text
         assert text.index("STEP:\ns") < text.index("ATTEMPT HISTORY:") < text.index("CODE:")  # positions kept
+
+
+class TestBuildComplianceFieldsDynamics:
+    """Logic tests: the DYNAMICS block of the verdict request — static-only INPUTS, fixed placement."""
+
+    def test_compliance_request_carries_dynamics_block(self) -> None:
+        text = build_compliance_fields(
+            "i",
+            "open <dynamic:item>",
+            "action",
+            {"item": "Book", "mode": "fast"},
+            ["name"],
+            [DynamicBinding(name="item", source="memory")],
+            [ATTEMPT_RECORD],
+            "",
+            STEP_CODE,
+        )
+
+        assert "INPUTS:\nmode = fast" in text  # the dynamic name filters out of the INPUTS block
+        assert "Book" not in text  # the resolved value never reaches the request
+        assert '- item — a memory capture; read it as DYNAMICS["item"]' in text
+        assert (
+            text.index("STEP:")
+            < text.index("INPUTS:")
+            < text.index("RESULTS:")
+            < text.index("DYNAMICS:")
+            < text.index("ATTEMPT HISTORY:")
+            < text.index("CODE:")
+        )  # DYNAMICS after RESULTS, before ATTEMPT HISTORY
 
 
 class TestBuildFieldsTextPageStructure:
@@ -360,6 +401,7 @@ class TestBuildFieldsTextPageStructure:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure='- button "Sign in" -> #login (id)',
             page_url="https://app.example.com",
@@ -384,6 +426,7 @@ class TestBuildFieldsTextPageStructure:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url="https://app.example.com",
@@ -401,7 +444,7 @@ class TestBuildComplianceFieldsPageStructure:
     """Logic tests: the verdict request carries the registry the generation request carried."""
 
     def test_places_the_structure_block_between_history_and_code(self) -> None:
-        text = build_compliance_fields("i", "s", "action", {}, [], ["record"], '- button "Go" -> #go (id)', "c")
+        text = build_compliance_fields("i", "s", "action", {}, [], [], ["record"], '- button "Go" -> #go (id)', "c")
 
         assert (
             text.index("ATTEMPT HISTORY:\nrecord")
@@ -410,12 +453,12 @@ class TestBuildComplianceFieldsPageStructure:
         )  # the registry the candidate's locators are judged against rides before the code
 
     def test_omits_the_structure_block_when_empty(self) -> None:
-        text = build_compliance_fields("i", "s", "action", {}, [], ["record"], "", "c")
+        text = build_compliance_fields("i", "s", "action", {}, [], [], ["record"], "", "c")
 
         assert "PAGE STRUCTURE" not in text
 
     def test_omits_the_instructions_block_when_empty(self) -> None:
-        text = build_compliance_fields("", "s", "action", {}, [], [], "", "c")
+        text = build_compliance_fields("", "s", "action", {}, [], [], [], "", "c")
 
         assert text.startswith("STEP TYPE:")  # no INSTRUCTIONS block — the structural priority alone is judged
         assert "INSTRUCTIONS" not in text
@@ -433,6 +476,7 @@ class TestBuildFieldsTextRegenerationInputs:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- button 'Войти'",
             structure="",
             page_url=None,
@@ -460,6 +504,7 @@ class TestBuildFieldsTextRegenerationInputs:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- button 'Войти'",
             structure="",
             page_url=None,
@@ -487,6 +532,7 @@ class TestBuildFieldsTextPageUrl:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- body",
             structure="",
             page_url="https://x.test/a",
@@ -514,6 +560,7 @@ class TestBuildFieldsTextPageUrl:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- body",
             structure="",
             page_url=page_url,
@@ -538,6 +585,7 @@ class TestBuildFieldsTextHistoryRecords:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,
@@ -576,6 +624,7 @@ class TestBuildFieldsTextHistoryRecords:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- body",
             structure="",
             page_url=None,
@@ -606,6 +655,7 @@ class TestBuildFieldsTextPreparedInputs:
             group_prompt=None,
             inputs={"expected": "Details"},
             declarations=["name"],
+            dynamics=[],
             snapshot="snap",
             structure="",
             page_url="https://x",
@@ -636,6 +686,7 @@ class TestBuildFieldsTextPreparedInputs:
             group_prompt=None,
             inputs={"a": "1", "b": "2"},
             declarations=["x", "y"],
+            dynamics=[],
             snapshot="snap",
             structure="",
             page_url=None,
@@ -657,6 +708,7 @@ class TestBuildFieldsTextPreparedInputs:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="snap",
             structure="",
             page_url=None,
@@ -690,6 +742,7 @@ class TestTypedScenarioRecords:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,
@@ -711,6 +764,7 @@ class TestTypedScenarioRecords:
             group_prompt="the order form group",
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,
@@ -748,6 +802,7 @@ class TestTypedScenarioRecords:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,
@@ -768,6 +823,7 @@ class TestTypedScenarioRecords:
             group_prompt=None,
             inputs={},
             declarations=[],
+            dynamics=[],
             snapshot="- snap",
             structure="",
             page_url=None,

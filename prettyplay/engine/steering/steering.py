@@ -478,6 +478,7 @@ class StepSteering:
             group_prompt=group_prompt,
             inputs=prepared.inputs,
             declarations=prepared.declarations,
+            dynamics=prepared.dynamics,
             snapshot=self._guarded_snapshot(page),
             structure=structure,
             page_url=self._guarded_url(page),

@@ -23,7 +23,7 @@ from prettyplay.engine.attempts import (
 )
 from prettyplay.engine.generator import SYSTEM_PROMPT
 from prettyplay.engine.polling import SettleWindow
-from prettyplay.engine.renderer import PreparedStep, StepMemory
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory
 from prettyplay.failures import ComplianceVerdictError, IncurableStepError, LLMUnavailableError, ProductDefectError
 from prettyplay.llm import ComplianceFinding, FailureClassification, ScenarioStep
 from prettyplay.reporting import StepHooks, StepReporter
@@ -177,6 +177,7 @@ class StubProvider:
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,

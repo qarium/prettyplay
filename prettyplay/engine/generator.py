@@ -945,6 +945,7 @@ class StepGenerator:
             group_prompt=group_prompt,
             inputs=prepared.inputs,
             declarations=prepared.declarations,
+            dynamics=prepared.dynamics,
             snapshot=snapshot,
             structure=structure,
             page_url=_read_url(page),  # the guarded read — an empty string renders no PAGE URL line

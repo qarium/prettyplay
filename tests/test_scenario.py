@@ -19,6 +19,7 @@ from prettyplay.config import PrettyConfig, SiteConfig
 from prettyplay.driver import PageFacade
 from prettyplay.driver.session import PlaywrightWorker
 from prettyplay.engine.groups import GroupRecovery
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.engine.steering import StepSteering
 from prettyplay.executor import StepExecutor
 from prettyplay.failures import (
@@ -112,6 +113,7 @@ class RecordingProvider(LLMProvider):
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -163,6 +165,7 @@ class GateHardFailingProvider(LLMProvider):
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -212,6 +215,7 @@ class GateHardFailingProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str],
         structure: str = "",

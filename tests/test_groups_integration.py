@@ -13,6 +13,7 @@ from prettyplay.config import PrettyConfig
 from prettyplay.engine.generator import SYSTEM_PROMPT as ENGINE_SYSTEM_PROMPT
 from prettyplay.engine.groups import GroupStepOutcome
 from prettyplay.engine.groups.diagnosis import GROUP_DIAGNOSIS_PROMPT
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.engine.steering.steering import SYSTEM_PROMPT
 from prettyplay.failures import PrettyplayError, ProductDefectError
 from prettyplay.llm import (
@@ -127,6 +128,7 @@ class ForbiddenProvider(LLMProvider):
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,
@@ -175,6 +177,7 @@ class ForbiddenProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str] | None = None,
         structure: str = "",
@@ -202,6 +205,7 @@ class RecordingProvider(LLMProvider):
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,
@@ -263,6 +267,7 @@ class RecordingProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str] | None = None,
         structure: str = "",
@@ -289,6 +294,7 @@ class TemplateGroupProvider(LLMProvider):
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,
@@ -356,6 +362,7 @@ class TemplateGroupProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str] | None = None,
         structure: str = "",
@@ -619,6 +626,7 @@ def test_typed_scenario_context_flows_end_to_end(
         group_prompt=None,
         inputs={},
         declarations=[],
+        dynamics=[],
         structure=REGISTRY_TEXT,
         snapshot="body: main",
         page_url="https://shop.example.com/checkout",
@@ -696,6 +704,7 @@ def test_group_template_flow_traces_instruction_and_vars_and_requests_carry_inst
         group_prompt=GROUP_PROMPT,
         inputs={"code": "A1"},
         declarations=[],
+        dynamics=[],
         structure=REGISTRY_TEXT,
         snapshot="body: main",
         page_url="https://shop.example.com/checkout",
@@ -855,6 +864,7 @@ def test_scenario_scope_never_enters_sentence_or_request(tmp_path: Path) -> None
         group_prompt=None,
         inputs={},
         declarations=[],
+        dynamics=[],
         structure=REGISTRY_TEXT,
         snapshot="body: main",
         page_url="https://shop.example.com/checkout",

@@ -13,6 +13,7 @@ import anthropic
 import openai
 from pydantic import BaseModel, ConfigDict
 
+from ..engine.renderer import DynamicBinding
 from ..failures import LLMUnavailableError
 from .models import ScenarioStep
 
@@ -494,8 +495,9 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
     step_type: str,
     previous_steps: list[ScenarioStep],
     group_prompt: str | None,
-    inputs: dict[str, str],
+    inputs: dict[str, object],
     declarations: list[str],
+    dynamics: list[DynamicBinding],
     snapshot: str,
     structure: str,
     page_url: str | None,
@@ -530,13 +532,22 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
             the PREVIOUS STEPS block.
         inputs: the call-local input bindings of the step; non-empty —
             rendered as the INPUTS block immediately after the STEP line,
-            one ``name = value`` line per binding; empty — no block.
+            one ``name = value`` line per binding; a dynamic name renders
+            in the DYNAMICS block alone, never here; empty — no block.
         declarations: the declared result names of the step; non-empty —
             rendered as the RESULTS block immediately after the INPUTS
             block stating the result contract — the code returns a
             dictionary of exactly the declared names to non-blank strings
             observed on the page; empty — no block, the
             success-without-result code form.
+        dynamics: the dynamic bindings of the step, in first-reach order;
+            non-empty — rendered as the DYNAMICS block immediately after
+            the RESULTS block (after the INPUTS block when no
+            declarations), one line per binding naming the source phrase
+            and the ``DYNAMICS["name"]`` access form; the INPUTS block
+            carries the static bindings only and no resolved value ever
+            reaches the request; empty — no block, the request
+            byte-identical to the dynamics-free form.
         snapshot: the accessibility snapshot of the current page.
         structure: the rendered structural element registry of the current
             page — one line per interactive element with its runtime-verified
@@ -568,7 +579,8 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
     Returns:
         The request fields as one text with the STEP TYPE line, the STEP
         section, the optional INPUTS and RESULTS sections immediately after
-        it, the optional GROUP PROMPT section, the PREVIOUS STEPS /
+        it, the optional DYNAMICS section immediately after those, the
+        optional GROUP PROMPT section, the PREVIOUS STEPS /
         PAGE SNAPSHOT sections, the optional PAGE STRUCTURE section, the
         optional PAGE URL line, the PLAYWRIGHT SKILL
         section and the optional USER INSTRUCTIONS / HISTORY /
@@ -577,10 +589,13 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
     """
     previous = _format_previous_steps(previous_steps)
 
+    static_inputs = _static_inputs(inputs, dynamics)
+
     sections = [
         f"STEP TYPE: {step_type}\nSTEP:\n{instruction}",
-        *([_format_inputs(inputs)] if inputs else []),
+        *([_format_inputs(static_inputs)] if static_inputs else []),
         *([_format_results(declarations)] if declarations else []),
+        *([_format_dynamics(dynamics)] if dynamics else []),
         *([f"GROUP PROMPT:\n{group_prompt}"] if group_prompt else []),
         previous if previous is not None else "PREVIOUS STEPS:\n(none)",
         f"PAGE SNAPSHOT:\n{snapshot}",
@@ -697,8 +712,9 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
     user_instructions: str,
     instruction: str,
     step_type: str,
-    inputs: dict[str, str],
+    inputs: dict[str, object],
     declarations: list[str],
+    dynamics: list[DynamicBinding],
     attempt_history: list[str],
     structure: str,
     code: str,
@@ -717,11 +733,20 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
             immediately before the STEP line, inside the STEP block.
         inputs: the call-local input bindings of the step; non-empty —
             rendered as the INPUTS block immediately after the STEP block,
-            one ``name = value`` line per binding; empty — no block.
+            one ``name = value`` line per binding; a dynamic name renders
+            in the DYNAMICS block alone, never here; empty — no block.
         declarations: the reached capture names of the step; non-empty —
             rendered as the RESULTS block immediately after the INPUTS
             block stating the exact-key, observed non-blank string return
             contract; empty — no block, the success-without-result form.
+        dynamics: the dynamic bindings of the step, in first-reach order;
+            non-empty — rendered as the DYNAMICS block immediately after
+            the RESULTS block (after the INPUTS block when no declarations)
+            and before the ATTEMPT HISTORY block, one line per binding
+            naming the source phrase and the ``DYNAMICS["name"]`` access
+            form; the INPUTS block carries the static bindings only and no
+            resolved value ever reaches the request; empty — no block, the
+            request byte-identical to the dynamics-free form.
         attempt_history: the rendered per-step attempt records — the ground
             truth of what was already tried; non-empty — rendered as a
             separate ATTEMPT HISTORY block with the records joined by
@@ -735,16 +760,20 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
 
     Returns:
         The request fields as one text with the optional INSTRUCTIONS,
-        STEP (with its STEP TYPE line), the optional INPUTS and RESULTS
-        sections, ATTEMPT HISTORY, the optional PAGE STRUCTURE and CODE
-        sections in this fixed order — the ATTEMPT HISTORY block omitted
-        when the history is empty, identically in both implementations.
+        STEP (with its STEP TYPE line), the optional INPUTS, RESULTS and
+        DYNAMICS sections, ATTEMPT HISTORY, the optional PAGE STRUCTURE and
+        CODE sections in this fixed order — the ATTEMPT HISTORY block
+        omitted when the history is empty, identically in both
+        implementations.
     """
+    static_inputs = _static_inputs(inputs, dynamics)
+
     sections = [
         *([f"INSTRUCTIONS:\n{user_instructions}"] if user_instructions else []),
         f"STEP TYPE: {step_type}\nSTEP:\n{instruction}",
-        *([_format_inputs(inputs)] if inputs else []),
+        *([_format_inputs(static_inputs)] if static_inputs else []),
         *([_format_results(declarations)] if declarations else []),
+        *([_format_dynamics(dynamics)] if dynamics else []),
     ]
 
     if attempt_history:
@@ -851,11 +880,39 @@ def _previous_step_line(record: ScenarioStep) -> str:
     return f"- {record.instruction}"
 
 
-def _format_inputs(inputs: dict[str, str]) -> str:
-    """Render the INPUTS block — one ``name = value`` line per binding, in the given order."""
+def _format_inputs(inputs: dict[str, object]) -> str:
+    """Render the INPUTS block — one ``name = value`` line per binding, in the given order.
+
+    The value renders in its stringified form — the block names the static
+    bindings for the model, it never carries a resolved dynamic value.
+    """
     bindings = "\n".join(f"{name} = {value}" for name, value in inputs.items())
 
     return f"INPUTS:\n{bindings}"
+
+
+def _static_inputs(inputs: dict[str, object], dynamics: list[DynamicBinding]) -> dict[str, object]:
+    """Filter the INPUTS bindings down to the static names — a dynamic name renders in DYNAMICS alone."""
+    dynamic_names = {binding.name for binding in dynamics}
+
+    return {name: value for name, value in inputs.items() if name not in dynamic_names}
+
+
+#: The source phrases of the DYNAMICS block lines — one per source of the closed set.
+_DYNAMIC_SOURCE_PHRASES = {
+    "vars": "a call input resolved fresh at every execution",
+    "memory": "a memory capture",
+}
+
+
+def _format_dynamics(dynamics: list[DynamicBinding]) -> str:
+    """Render the DYNAMICS block — one name, source phrase and access form line per binding."""
+    lines = "\n".join(
+        f'- {binding.name} — {_DYNAMIC_SOURCE_PHRASES[binding.source]}; read it as DYNAMICS["{binding.name}"]'
+        for binding in dynamics
+    )
+
+    return f"DYNAMICS:\n{lines}"
 
 
 def _format_results(declarations: list[str]) -> str:

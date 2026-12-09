@@ -839,57 +839,57 @@ only renders the block). The new inputs take no part in step addressing.
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 4 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/llm/test_provider.py`, `tests/llm/
+- [x] **STEP 0 (Declaration)**: declare Task 4 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/llm/test_provider.py`, `tests/llm/
       test_request.py`: the abstract `LLMProvider.generate_step_code` and
       `.check_instruction_compliance` signatures declare `dynamics: list[DynamicBinding]`
       after `declarations` and `inputs: dict[str, object]` (inspect signatures);
       `OpenAIProvider` and `AnthropicProvider` expose the identical parameter lists
       (parameter-name tuple equality) (expected to fail)
-- [ ] **STEP 2 (Implementation)**:
-  - [ ] **REPL cycle (M-R1–M-R3)**: with fake SDK clients capturing the composed user text,
+- [x] **STEP 2 (Implementation)**:
+  - [x] **REPL cycle (M-R1–M-R3)**: with fake SDK clients capturing the composed user text,
         call `generate_step_code` with `inputs={"mode": "fast", "otp": "s3cret"},
         dynamics=[DynamicBinding("otp", "vars")]` — inspect the recorded text: `INPUTS`
         carries only `mode = fast`; the DYNAMICS block names `otp`; `s3cret` absent; reload
         after each edit; migrate verified code
-  - [ ] `provider.py`: add `dynamics: list[DynamicBinding]` after `declarations` to both
+  - [x] `provider.py`: add `dynamics: list[DynamicBinding]` after `declarations` to both
         abstract methods; widen `inputs` to `dict[str, object]`; add the relative import
-  - [ ] `_request.py`: `build_fields_text` / `build_compliance_fields` gain `dynamics`;
+  - [x] `_request.py`: `build_fields_text` / `build_compliance_fields` gain `dynamics`;
         compute `dynamic_names`; filter `static_inputs`; render the DYNAMICS block via a new
         `_format_dynamics(dynamics)` (exact line form above, placement per the trace);
         `_format_inputs` widens to `dict[str, object]` with the `f"{name} = {value}"` line
         form; add the relative import
-  - [ ] `openai_provider.py`, `anthropic_provider.py`: thread `dynamics`/`inputs` through
+  - [x] `openai_provider.py`, `anthropic_provider.py`: thread `dynamics`/`inputs` through
         their builder calls; add the relative import
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest tests/llm/ -v`
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest tests/llm/ -v`
       — contract tests pass
-- [ ] **STEP 4 (Logic tests)** in `tests/llm/test_request.py` / `tests/llm/test_provider.py`:
-  - [ ] `test_generation_request_carries_dynamics_and_static_inputs_only` — Setup: fake
+- [x] **STEP 4 (Logic tests)** in `tests/llm/test_request.py` / `tests/llm/test_provider.py`:
+  - [x] `test_generation_request_carries_dynamics_and_static_inputs_only` — Setup: fake
         provider recording the composed user content; inputs `{"otp": "s3cret", "mode":
         "fast"}`, `declarations=[]`, `dynamics=[DynamicBinding("otp", "vars")]`. Assertions:
         the text contains `INPUTS:\nmode = fast` and not `s3cret`; contains `DYNAMICS:` with
         the `otp` line naming `a call input resolved fresh at every execution` and
         `DYNAMICS["otp"]`; block order STEP → INPUTS → DYNAMICS. Sufficiency: request hygiene
         — names and access forms, never values
-  - [ ] `test_all_dynamic_inputs_omit_the_inputs_block` — Setup: `prepared.inputs = {"otp":
+  - [x] `test_all_dynamic_inputs_omit_the_inputs_block` — Setup: `prepared.inputs = {"otp":
         "s3cret"}`, `dynamics=[otp]`. Assertions: no `INPUTS:` block; the DYNAMICS block
         present; `s3cret` absent. Sufficiency: "empty or all-dynamic — no block"
-  - [ ] `test_provider_dynamics_block_parity` — Setup: identical inputs to both providers
+  - [x] `test_provider_dynamics_block_parity` — Setup: identical inputs to both providers
         (fake SDK clients capturing the user text). Assertions: the user-content text parts
         are byte-identical (both use the shared builders). Sufficiency: the parity
         requirement, enforced as a test
-  - [ ] `test_compliance_request_carries_dynamics_block` (builder level here; the engine gate
+  - [x] `test_compliance_request_carries_dynamics_block` (builder level here; the engine gate
         level is Task 7): `build_compliance_fields` with declarations and dynamics renders
         INPUTS, RESULTS, DYNAMICS in that order — DYNAMICS after RESULTS, before ATTEMPT
         HISTORY; the memory-source line reads `a memory capture`
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/llm/ -x` — fix the
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/llm/ -x` — fix the
       implementation until green; the pre-existing llm tests (transport retries, verdict
       parsing, block order without dynamics) must pass unchanged
-- [ ] **STEP 6 (Contract re-verification)**: the block order of a request WITHOUT dynamics is
+- [x] **STEP 6 (Contract re-verification)**: the block order of a request WITHOUT dynamics is
       byte-identical to the baseline (static-only filtering is a no-op when `dynamics` is
       empty)
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/llm/` and `tests/llm/`
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/llm/` and `tests/llm/`
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 5: `resolve_dynamics` + the DYNAMICS write of `run_step_code`

@@ -11,7 +11,7 @@ from prettyplay.engine import StepAttempt, StepGenerator, StepHealer
 from prettyplay.engine.attempts import OUTCOME_ORIGINAL
 from prettyplay.engine.classification import CLASSIFICATION_PROMPT
 from prettyplay.engine.polling import SettleWindow
-from prettyplay.engine.renderer import PreparedStep, StepMemory, render_step
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory, render_step
 from prettyplay.failures import (
     FailureVerdict,
     IncurableStepError,
@@ -195,6 +195,7 @@ class FakeProvider:
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,

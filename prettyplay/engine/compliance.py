@@ -150,6 +150,7 @@ def check_step_compliance(  # noqa: PLR0913, PLR0917 — the parameter list is f
                 step_type=step_type,
                 inputs=prepared.inputs,
                 declarations=prepared.declarations,
+                dynamics=prepared.dynamics,
                 code=code,
                 attempt_history=[record.render() for record in attempt_history],
                 structure=structure,

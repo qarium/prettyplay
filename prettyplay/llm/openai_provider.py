@@ -5,6 +5,7 @@ import os
 from openai import OpenAI
 
 from ..config import PrettyConfig
+from ..engine.renderer import DynamicBinding
 from ..failures import LLMUnavailableError
 from ._request import (
     build_classification_fields,
@@ -87,8 +88,9 @@ class OpenAIProvider(LLMProvider):
         step_type: str,
         previous_steps: list[ScenarioStep],
         group_prompt: str | None,
-        inputs: dict[str, str],
+        inputs: dict[str, object],
         declarations: list[str],
+        dynamics: list[DynamicBinding],
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -130,7 +132,8 @@ class OpenAIProvider(LLMProvider):
             inputs: the call-local input bindings of the step; non-empty —
                 rendered as the INPUTS block immediately after the STEP
                 line, one ``name = value`` line per binding, identically to
-                the anthropic implementation; empty — no block.
+                the anthropic implementation; a dynamic name renders in the
+                DYNAMICS block alone, never here; empty — no block.
             declarations: the declared result names of the step; non-empty —
                 rendered as the RESULTS block immediately after the INPUTS
                 block stating the result contract — the code returns a
@@ -138,6 +141,15 @@ class OpenAIProvider(LLMProvider):
                 strings observed on the page — identically to the anthropic
                 implementation; empty — no block, the
                 success-without-result code form.
+            dynamics: the dynamic bindings of the step, in first-reach
+                order; non-empty — rendered as the DYNAMICS block
+                immediately after the RESULTS block (after the INPUTS block
+                when no declarations), one line per binding naming the
+                source phrase and the ``DYNAMICS["name"]`` access form,
+                identically to the anthropic implementation; the INPUTS
+                block carries the static bindings only and no resolved
+                value ever reaches the request; empty — no block, the
+                request byte-identical to the dynamics-free form.
             snapshot: the accessibility snapshot of the current page.
             structure: the rendered structural element registry of the
                 current page — one line per interactive element with its
@@ -195,6 +207,7 @@ class OpenAIProvider(LLMProvider):
             group_prompt=group_prompt,
             inputs=inputs,
             declarations=declarations,
+            dynamics=dynamics,
             snapshot=snapshot,
             structure=structure,
             page_url=page_url,
@@ -381,8 +394,9 @@ class OpenAIProvider(LLMProvider):
         user_instructions: str,
         instruction: str,
         step_type: str,
-        inputs: dict[str, str],
+        inputs: dict[str, object],
         declarations: list[str],
+        dynamics: list[DynamicBinding],
         code: str,
         attempt_history: list[str],
         structure: str,
@@ -405,13 +419,24 @@ class OpenAIProvider(LLMProvider):
             inputs: the call-local input bindings of the step; non-empty —
                 rendered as the INPUTS block immediately after the STEP
                 block, one ``name = value`` line per binding, identically to
-                the anthropic implementation; empty — no block.
+                the anthropic implementation; a dynamic name renders in the
+                DYNAMICS block alone, never here; empty — no block.
             declarations: the reached capture names of the step; non-empty —
                 rendered as the RESULTS block immediately after the INPUTS
                 block stating the exact-key, observed non-blank string
                 return contract, identically to the anthropic
                 implementation; empty — no block, the
                 success-without-result form.
+            dynamics: the dynamic bindings of the step, in first-reach
+                order; non-empty — rendered as the DYNAMICS block
+                immediately after the RESULTS block (after the INPUTS block
+                when no declarations) and before the ATTEMPT HISTORY block,
+                one line per binding naming the source phrase and the
+                ``DYNAMICS["name"]`` access form, identically to the
+                anthropic implementation; the INPUTS block carries the
+                static bindings only and no resolved value ever reaches the
+                request; empty — no block, the request byte-identical to
+                the dynamics-free form.
             code: the successfully executed candidate code.
             attempt_history: the rendered per-step attempt records — the
                 ground truth of what was already tried; non-empty — rendered
@@ -426,9 +451,9 @@ class OpenAIProvider(LLMProvider):
 
         Returns:
             The parsed findings; an empty list means compliant — the block
-            order INSTRUCTIONS (when configured), STEP, the optional INPUTS
-            and RESULTS sections, ATTEMPT HISTORY, the optional PAGE
-            STRUCTURE and CODE sections; no fence unwrapping: a
+            order INSTRUCTIONS (when configured), STEP, the optional INPUTS,
+            RESULTS and DYNAMICS sections, ATTEMPT HISTORY, the optional
+            PAGE STRUCTURE and CODE sections; no fence unwrapping: a
             malformed verdict raises, never a silent pass.
 
         Raises:
@@ -436,7 +461,7 @@ class OpenAIProvider(LLMProvider):
                 service request failed.
         """
         text = build_compliance_fields(
-            user_instructions, instruction, step_type, inputs, declarations, attempt_history, structure, code
+            user_instructions, instruction, step_type, inputs, declarations, dynamics, attempt_history, structure, code
         )
         messages = [
             {"role": "system", "content": prompt},
