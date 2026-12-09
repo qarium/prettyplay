@@ -944,31 +944,31 @@ dynamics empty/None → the execution is byte-identical to today (step 3 skipped
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 5 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/test_execution.py`: `resolve_dynamics`
+- [x] **STEP 0 (Declaration)**: declare Task 5 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/test_execution.py`: `resolve_dynamics`
       importable from `prettyplay.engine` and listed in `__all__`; its signature is
       `(bindings: list[DynamicBinding], vars: dict[str, object] | None, memory: StepMemory)
       -> dict[str, object]` (inspect); `run_step_code` declares keyword-only parameters
       `dynamics`, `vars`, `memory` all defaulting to `None` (inspect) (expected to fail)
-- [ ] **STEP 2 (Implementation)** in `prettyplay/engine/execution.py`:
-  - [ ] **REPL cycle (M-R1–M-R3)**: with the fake page double and a `StepMemory` publishing
+- [x] **STEP 2 (Implementation)** in `prettyplay/engine/execution.py`:
+  - [x] **REPL cycle (M-R1–M-R3)**: with the fake page double and a `StepMemory` publishing
         `{"item": "Book"}`, exec `DYNAMICS = {"item": "stale", "junk": "leftover"}\ndef
         step(page): ...` through `run_step_code` with `dynamics=[DynamicBinding("item",
         "memory")]` — observe the return: `"Book"` seen, `"junk"` gone (clear+update); call
         the closure twice with a callable counter — two fires; reload after each edit;
         migrate verified code
-  - [ ] Implement `resolve_dynamics` per the trace (relative imports:
+  - [x] Implement `resolve_dynamics` per the trace (relative imports:
         `from .renderer import DynamicBinding, StepMemory` — M-C3); Google docstring (M-C7)
-  - [ ] Extend `run_step_code` with the keyword-only `dynamics`/`vars`/`memory` and the
+  - [x] Extend `run_step_code` with the keyword-only `dynamics`/`vars`/`memory` and the
         create-or-replace DYNAMICS write (algorithm above); `dynamics` empty/None → the
         routine is byte-identical to today; update the docstring
-  - [ ] `prettyplay/engine/__init__.py`: `from .execution import resolve_dynamics` + the
+  - [x] `prettyplay/engine/__init__.py`: `from .execution import resolve_dynamics` + the
         `__all__` entry (the facade exports every routine of the cell contract)
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/test_execution.py -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** in `tests/engine/test_execution.py` — the design's scenarios,
+- [x] **STEP 4 (Logic tests)** in `tests/engine/test_execution.py` — the design's scenarios,
       verbatim:
-  - [ ] `test_run_step_code_writes_resolved_values_before_the_step_call` — Setup: fake
+  - [x] `test_run_step_code_writes_resolved_values_before_the_step_call` — Setup: fake
         `PageFacade`; `memory.publish({"item": "Book"})`; code
         `DYNAMICS = {"item": "stale", "junk": "leftover"}\ndef step(page):\n    return
         {"seen": DYNAMICS["item"], "residue": "junk" in DYNAMICS}`; bindings
@@ -978,44 +978,44 @@ dynamics empty/None → the execution is byte-identical to today (step 3 skipped
         unmentioned key too (clear): replace, not merge. Sufficiency: the DYNAMICS write
         lands before the call with create-or-replace semantics — the only test
         distinguishing replace from merge (review fix 3)
-  - [ ] `test_callable_dynamic_fires_once_per_execution` — Setup: fake page; a counter
+  - [x] `test_callable_dynamic_fires_once_per_execution` — Setup: fake page; a counter
         closure `make = lambda: values.pop(0) if values else "x"`; code reading
         `DYNAMICS["otp"]` once. Input: two invocations of `partial(run_step_code,
         dynamics=[otp_binding], vars={"otp": counter}, memory=memory)` with the same code.
         Assertions: counter fired twice; each execution's observed value matches the
         respective sample. Sufficiency: per-execution freshness
-  - [ ] `test_memory_dynamic_reads_latest_published_capture` — Setup: memory; code returning
+  - [x] `test_memory_dynamic_reads_latest_published_capture` — Setup: memory; code returning
         `DYNAMICS["item"]`. Input: execute (capture `"Book"`); `memory.publish({"item":
         "Tome"})`; execute again. Assertions: first return `"Book"`, second `"Tome"`.
         Sufficiency: a republished capture is what a subsequent execution observes
-  - [ ] `test_non_string_dynamic_keeps_native_type` — Setup: `vars={"total": 199.95}`; code
+  - [x] `test_non_string_dynamic_keeps_native_type` — Setup: `vars={"total": 199.95}`; code
         `return {"t": type(DYNAMICS["total"]).__name__}`. Assertions:
         `result["t"] == "float"`. Sufficiency: no stringification on the dynamic channel
-  - [ ] `test_callable_exception_propagates_as_is` — Setup: a callable raising
+  - [x] `test_callable_exception_propagates_as_is` — Setup: a callable raising
         `RuntimeError("boom")`; bindings referencing it. Assertions: `RuntimeError("boom")`
         propagates unchanged (no wrapping, no translation). Sufficiency: the honesty
         requirement of `resolve_dynamics`
-  - [ ] `test_dynamics_dict_created_when_code_defines_none` — Input: code without any
+  - [x] `test_dynamics_dict_created_when_code_defines_none` — Input: code without any
         `DYNAMICS` definition executed with dynamics. Assertions: the step function still
         reads the written values (the executor created and bound the dict). Sufficiency:
         create-or-replace covers the taught and the untaught forms
-  - [ ] `test_resolve_dynamics_missing_vars_name_raises_loudly` (defensive branch, design
+  - [x] `test_resolve_dynamics_missing_vars_name_raises_loudly` (defensive branch, design
         Errors section): direct call with a vars-source binding whose name is absent from
         `vars` → `PrettyplayError` naming `'vars.{name}'`
-  - [ ] `test_resolve_dynamics_missing_memory_name_raises_loudly` (defensive branch): direct
+  - [x] `test_resolve_dynamics_missing_memory_name_raises_loudly` (defensive branch): direct
         call with a memory-source binding unpublished in memory → `PrettyplayError` naming the
         reference (review fix 6 — symmetric with the vars branch)
-  - [ ] `test_no_dynamics_execution_is_byte_identical` — all pre-existing `run_step_code`
+  - [x] `test_no_dynamics_execution_is_byte_identical` — all pre-existing `run_step_code`
         tests (fake page, plain code, no keyword arguments) pass unchanged (the regression
         net; the None-defaults contract)
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/test_execution.py
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/test_execution.py
       tests/engine/ -x` — fix the implementation until green
-- [ ] **STEP 6 (Contract re-verification)**: `from prettyplay.engine import
+- [x] **STEP 6 (Contract re-verification)**: `from prettyplay.engine import
       resolve_dynamics, run_step_code` works; the probe-head behavior (probe bounds, finally
       restore) is unchanged
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/execution.py`,
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/execution.py`,
       `prettyplay/engine/__init__.py`, `tests/engine/test_execution.py`
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 6: `check_step_code` rule 6a — DYNAMICS defined but never read

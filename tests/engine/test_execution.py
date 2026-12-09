@@ -4,12 +4,15 @@ import inspect
 import logging
 import sys
 from collections.abc import Callable
+from functools import partial
 
 import pytest
 from playwright.sync_api import Error
 from prettyplay.driver import PageFacade
 from prettyplay.driver.page import _DialogRouter
-from prettyplay.engine import run_step_code
+from prettyplay.engine import resolve_dynamics, run_step_code
+from prettyplay.engine.renderer import DynamicBinding, StepMemory
+from prettyplay.failures import PrettyplayError
 
 #: the generated import header — executes on the calling thread, inert without a Playwright session
 GENERATED_HEADER_CODE = "from playwright.sync_api import expect\n\n\ndef step(page):\n    assert page is not None\n"
@@ -61,6 +64,9 @@ class TestRunStepCodeContract:
             "page",
             "action_timeout_ms",
             "baseline_timeout_ms",
+            "dynamics",
+            "vars",
+            "memory",
         ]
         assert parameters[0].annotation in (str, "str")
         assert parameters[1].annotation in (PageFacade, PageFacade.__name__)
@@ -68,6 +74,12 @@ class TestRunStepCodeContract:
         assert parameters[2].default is None
         assert parameters[3].kind == inspect.Parameter.KEYWORD_ONLY
         assert parameters[3].default == 30_000.0
+        assert parameters[4].kind == inspect.Parameter.KEYWORD_ONLY
+        assert parameters[4].default is None
+        assert parameters[5].kind == inspect.Parameter.KEYWORD_ONLY
+        assert parameters[5].default is None
+        assert parameters[6].kind == inspect.Parameter.KEYWORD_ONLY
+        assert parameters[6].default is None
         assert signature.return_annotation == dict[str, str] | None
 
     def test_returning_step_function_dictionary_comes_back(self) -> None:
@@ -92,6 +104,28 @@ class TestRunStepCodeContract:
 
         with pytest.raises(NameError, match="step_inputs"):  # self-contained code: no context global exists
             run_step_code(code, handle)
+
+
+class TestResolveDynamicsContract:
+    """Contract tests: facade import, exact signature of the resolver routine."""
+
+    def test_resolve_dynamics_importable_from_facade(self) -> None:
+        assert callable(resolve_dynamics)
+
+    def test_resolve_dynamics_listed_in_the_facade_all(self) -> None:
+        import prettyplay.engine  # noqa: PLC0415 — cell facade check
+
+        assert "resolve_dynamics" in prettyplay.engine.__all__
+
+    def test_signature_matches_contract(self) -> None:
+        signature = inspect.signature(resolve_dynamics)
+        parameters = list(signature.parameters.values())
+
+        assert [parameter.name for parameter in parameters] == ["bindings", "vars", "memory"]
+        assert parameters[0].annotation == list[DynamicBinding]
+        assert parameters[1].annotation == dict[str, object] | None
+        assert parameters[2].annotation == StepMemory
+        assert signature.return_annotation == dict[str, object]
 
 
 class TestRunStepCodeLogic:
@@ -212,6 +246,147 @@ class TestRunStepCodeLogic:
 
         assert "<prettyplay-step>" not in sys.modules
         assert [name for name in sys.modules if "prettyplay-step" in name] == []
+
+
+class TestResolveDynamicsLogic:
+    """Logic tests: source resolution, callable firing, the defensive loud errors."""
+
+    def test_resolves_vars_and_memory_bindings_in_first_reach_order(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        bindings = [
+            DynamicBinding(name="otp", source="vars"),
+            DynamicBinding(name="item", source="memory"),
+        ]
+
+        values = resolve_dynamics(bindings, {"otp": "111"}, memory)
+
+        assert values == {"otp": "111", "item": "Book"}
+
+    def test_callable_vars_value_fires_and_keeps_its_result(self) -> None:
+        def fetch_otp() -> str:
+            return "111"
+
+        values = resolve_dynamics([DynamicBinding(name="otp", source="vars")], {"otp": fetch_otp}, StepMemory())
+
+        assert values == {"otp": "111"}
+
+    def test_resolve_dynamics_missing_vars_name_raises_loudly(self) -> None:
+        with pytest.raises(PrettyplayError) as excinfo:
+            resolve_dynamics([DynamicBinding(name="otp", source="vars")], None, StepMemory())
+
+        assert "'vars.otp'" in str(excinfo.value)  # the defensive direct-caller branch
+        assert "call input" in str(excinfo.value)
+
+    def test_resolve_dynamics_missing_memory_name_raises_loudly(self) -> None:
+        with pytest.raises(PrettyplayError) as excinfo:
+            resolve_dynamics([DynamicBinding(name="item", source="memory")], None, StepMemory())
+
+        assert "'item'" in str(excinfo.value)  # symmetric with the vars branch
+        assert "published capture" in str(excinfo.value)
+
+
+class TestRunStepCodeDynamics:
+    """Logic tests: the per-execution DYNAMICS write — replace, freshness, hygiene."""
+
+    def test_run_step_code_writes_resolved_values_before_the_step_call(self) -> None:
+        handle = RecordingHandle()
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        code = (
+            'DYNAMICS = {"item": "stale", "junk": "leftover"}\n'
+            "def step(page):\n"
+            '    return {"seen": DYNAMICS["item"], "residue": "junk" in DYNAMICS}\n'
+        )
+
+        result = run_step_code(code, handle, dynamics=[DynamicBinding(name="item", source="memory")], memory=memory)
+
+        assert result == {"seen": "Book", "residue": False}
+        # the stale value is gone (update) and the unmentioned key too (clear): replace, not merge
+
+    def test_callable_dynamic_fires_once_per_execution(self) -> None:
+        memory = StepMemory()
+        values = ["111", "222"]
+        fires = 0
+
+        def counter() -> str:
+            nonlocal fires
+
+            fires += 1
+            return values.pop(0) if values else "x"
+
+        code = 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n'
+        run_closure = partial(
+            run_step_code,
+            code,
+            RecordingHandle(),
+            dynamics=[DynamicBinding(name="otp", source="vars")],
+            vars={"otp": counter},
+            memory=memory,
+        )
+
+        first = run_closure()
+        second = run_closure()
+
+        assert fires == 2  # one fire per execution — the closure re-resolves on every invocation
+        assert first == {"otp": "111"}
+        assert second == {"otp": "222"}
+
+    def test_memory_dynamic_reads_latest_published_capture(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        code = 'def step(page):\n    return DYNAMICS["item"]\n'
+        bindings = [DynamicBinding(name="item", source="memory")]
+
+        first = run_step_code(code, RecordingHandle(), dynamics=bindings, memory=memory)
+        memory.publish({"item": "Tome"})
+        second = run_step_code(code, RecordingHandle(), dynamics=bindings, memory=memory)
+
+        assert first == "Book"
+        assert second == "Tome"  # a republished capture is what the subsequent execution observes
+
+    def test_non_string_dynamic_keeps_native_type(self) -> None:
+        code = 'def step(page):\n    return {"t": type(DYNAMICS["total"]).__name__}\n'
+
+        result = run_step_code(
+            code, RecordingHandle(), dynamics=[DynamicBinding(name="total", source="vars")], vars={"total": 199.95}
+        )
+
+        assert result == {"t": "float"}  # no stringification on the dynamic channel
+
+    def test_callable_exception_propagates_as_is(self) -> None:
+        handle = RecordingHandle()
+
+        def boom() -> str:
+            raise RuntimeError("boom")
+
+        with pytest.raises(RuntimeError, match="boom"):
+            run_step_code(
+                'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n',
+                handle,
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+                vars={"otp": boom},
+            )
+
+        assert handle.calls == []  # the resolution failure happens before the step call — no run unit at all
+
+    def test_dynamics_dict_created_when_code_defines_none(self) -> None:
+        code = 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n'
+
+        result = run_step_code(
+            code, RecordingHandle(), dynamics=[DynamicBinding(name="otp", source="vars")], vars={"otp": "111"}
+        )
+
+        assert result == {"otp": "111"}  # the executor created and bound the dict the code never defined
+
+    def test_no_dynamics_execution_is_byte_identical(self) -> None:
+        handle = RecordingHandle()
+        code = 'DYNAMICS = {"item": "own"}\ndef step(page):\n    return DYNAMICS["item"]\n'
+
+        result = run_step_code(code, handle)
+
+        assert result == "own"
+        assert len(handle.calls) == 1  # the code's own dict untouched — the whole write step is skipped
 
 
 class FakeStockWaiter:

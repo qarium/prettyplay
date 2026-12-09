@@ -1184,6 +1184,7 @@ class TestEngineCellFacade:
             "check_step_compliance",
             "classify_step_failure",
             "format_step_error",
+            "resolve_dynamics",
             "run_step_code",
         ]
 
