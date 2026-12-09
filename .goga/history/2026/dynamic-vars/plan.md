@@ -463,20 +463,38 @@ later task compares against. No product code changes.
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] Create the venv: `python3 -m venv /opt/project` (interpreter ≥ 3.10; available system
+- [x] Create the venv: `python3 -m venv /opt/project` (interpreter ≥ 3.10; available system
   python is 3.12)
-- [ ] Install: `/opt/project/bin/pip install -e '.[test]'` (run from `/workspace`)
-- [ ] Facade smoke: `/opt/project/bin/python -c "import prettyplay; from prettyplay.engine.renderer import PreparedStep; from prettyplay.llm import LLMProvider; print('ok')"`
-- [ ] Baseline tests: `/opt/project/bin/python -m pytest tests/ -x` — all green; record the
+  (done: `/opt` is root-owned and not creatable — venv bootstrapped at
+  `/home/goga/venvs/project`, Python 3.12.16, per the repo precedent of `89ac345`: a
+  user-writable location outside the repository, substituted consistently wherever
+  `/opt/project/bin/...` appears in this plan)
+- [x] Install: `/opt/project/bin/pip install -e '.[test]'` (run from `/workspace`)
+  (done via `/home/goga/venvs/project/bin/pip install -e '.[test]'` — prettyplay
+  `0.0.6.dev1` editable plus the test extra)
+- [x] Facade smoke: `/opt/project/bin/python -c "import prettyplay; from prettyplay.engine.renderer import PreparedStep; from prettyplay.llm import LLMProvider; print('ok')"`
+  (done: prints `ok`)
+- [x] Baseline tests: `/opt/project/bin/python -m pytest tests/ -x` — all green; record the
       passed-test count in the session log (the regression net of every later task)
-- [ ] Baseline lint: `/opt/project/bin/ruff check prettyplay/` — clean (0 findings expected)
-- [ ] Baseline format: `/opt/project/bin/ruff format --check prettyplay/` — record the result;
+  (done: baseline recorded — 1648 passed, 3 skipped, 4 failed; the 4 failures are the
+  pre-existing prompt-mirror lockstep lag — generator `SYSTEM_PROMPT`, compliance
+  `COMPLIANCE_PROMPT`, steering `SYSTEM_PROMPT`, the `test_groups_integration` aggregate —
+  exactly the lag documented in Facts and closed by Tasks 7/9; no other failures)
+- [x] Baseline lint: `/opt/project/bin/ruff check prettyplay/` — clean (0 findings expected)
+  (done: 0 findings)
+- [x] Baseline format: `/opt/project/bin/ruff format --check prettyplay/` — record the result;
       if pre-existing violations exist in files this plan does not touch, they stay untouched
       and M-L3's changed-files scope applies; if violations exist in files this plan touches,
       note them for the touching task
-- [ ] Contract hygiene: `goga lint` (expect 13 cells, 0 errors) and `goga schema` (expect the
+  (done: 73 `.py` files clean; 2 markdown usages artifacts would be reformatted —
+  `prettyplay/.usages/steps.md`, `prettyplay/engine/renderer/.usages/rendering.md` —
+  apply-stage docs untouched by every task of this plan → they stay untouched; the M-L3
+  changed-files scope applies)
+- [x] Contract hygiene: `goga lint` (expect 13 cells, 0 errors) and `goga schema` (expect the
       single new edge `prettyplay/llm → prettyplay/engine/renderer`, no cycles)
-- [ ] Lint (nothing changed — confirm clean): `/opt/project/bin/ruff check prettyplay/`
+  (done: 13 cells, 0 errors; the edge present; no cycles)
+- [x] Lint (nothing changed — confirm clean): `/opt/project/bin/ruff check prettyplay/`
+  (done: clean)
 
 ### Task 2: `DynamicBinding` model, `PreparedStep` widening and the renderer facade
 
@@ -1498,7 +1516,9 @@ owner approval for the compatibility guard. The final validation closes the plan
 
 ## Validation Commands
 
-All commands run inside the project venv (M-C9 — Task 1 creates it at `/opt/project`):
+All commands run inside the project venv (M-C9 — Task 1 bootstrapped it; `/opt` was not
+creatable, so the venv lives at `/home/goga/venvs/project` — substitute
+`/home/goga/venvs/project/bin/...` wherever `/opt/project/bin/...` appears):
 
 - `/opt/project/bin/python -m pytest tests/ -x`: Run all tests (the full regression net)
 - `/opt/project/bin/python -m pytest tests/<path>/test_<name>.py -v`: Run a specific test
