@@ -61,6 +61,14 @@ class TestPreflightContract:
 
         assert [parameter.name for parameter in parameters] == ["code"]
 
+    def test_dynamics_defined_not_read_violation_text(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n'
+
+        assert check_step_code(code) == (
+            "preflight violation: the module defines DYNAMICS but never reads it — "
+            'remove the dict or read it as DYNAMICS["name"]'
+        )
+
 
 class TestPreflightPasses:
     """Logic tests: valid candidates of the generated-code subset never trip the gate."""
@@ -300,3 +308,46 @@ class TestPreflightBlocks:
 
         with mock.patch.object(preflight_module.ast, "walk", side_effect=walk):
             assert check_step_code(VALID_CODE) is None
+
+
+class TestPreflightDynamicsRule:
+    """Logic tests: rule 6a — a module-level DYNAMICS definition nobody reads is dead weight."""
+
+    def test_preflight_rejects_dynamics_defined_not_read(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n'
+
+        violation = check_step_code(code)
+
+        assert violation is not None
+        assert "DYNAMICS" in violation
+
+    def test_preflight_allows_dynamics_defined_and_read(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code) is None
+
+    def test_preflight_read_without_definition_stays_the_name_rule(self) -> None:
+        code = 'def step(page) -> None:\n    page.fill("#x", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code) == "preflight violation: undefined name 'DYNAMICS' (line 2)"
+
+    @pytest.mark.parametrize(
+        "binding",
+        [
+            "DYNAMICS = {}\n",
+            "DYNAMICS: dict = {}\n",
+            "DYNAMICS |= {}\n",
+        ],
+    )
+    def test_preflight_every_module_level_binding_form_violates_when_unread(self, binding: str) -> None:
+        code = binding + "\n\ndef step(page) -> None:\n    page.locator('#x').click()\n"
+
+        assert check_step_code(code) == (
+            "preflight violation: the module defines DYNAMICS but never reads it — "
+            'remove the dict or read it as DYNAMICS["name"]'
+        )
+
+    def test_preflight_function_local_dynamics_binding_is_not_module_level(self) -> None:
+        code = 'def step(page) -> None:\n    DYNAMICS = {}\n    page.locator("#x").click()\n'
+
+        assert check_step_code(code) is None

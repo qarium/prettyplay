@@ -1044,39 +1044,39 @@ Verified trace from the design (transfer):
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 6 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/test_preflight.py`: `check_step_code`
+- [x] **STEP 0 (Declaration)**: declare Task 6 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/test_preflight.py`: `check_step_code`
       returns the exact violation text above for a candidate defining module-level `DYNAMICS`
       without reading it (expected to fail)
-- [ ] **STEP 2 (Implementation)**:
-  - [ ] **REPL cycle (M-R1–M-R3)**: evaluate `check_step_code` in the REPL on the three
+- [x] **STEP 2 (Implementation)**:
+  - [x] **REPL cycle (M-R1–M-R3)**: evaluate `check_step_code` in the REPL on the three
         shapes — defined+unread (violates), defined+read (passes), read-only (the step-7
         name rule fires, not 6a) — before migrating the branch into `preflight.py`
-  - [ ] Implement rule 6a in `prettyplay/engine/preflight.py` per the trace: module-level
+  - [x] Implement rule 6a in `prettyplay/engine/preflight.py` per the trace: module-level
         binding scan (`tree.body` only — `Assign`/`AnnAssign`/`AugAssign` targets that are
         `ast.Name` with id `DYNAMICS`), Load-id collection anywhere, the one-directional
         verdict, the exact violation text
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/test_preflight.py -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
-  - [ ] `test_preflight_rejects_dynamics_defined_not_read` — Setup: candidate
+- [x] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
+  - [x] `test_preflight_rejects_dynamics_defined_not_read` — Setup: candidate
         `DYNAMICS = {}\ndef step(page):\n    page.locator("#x").click()`. Assertions: the
         violation names `DYNAMICS`; outcome preflight blocked in the loop (the candidate
         never executes). Sufficiency: rule 6a — the dead-weight channel definition
-  - [ ] `test_preflight_allows_dynamics_defined_and_read` — Input: the same code plus a
+  - [x] `test_preflight_allows_dynamics_defined_and_read` — Input: the same code plus a
         `DYNAMICS["otp"]` read. Assertions: `check_step_code` returns `None` (other rules
         satisfied). Sufficiency: the rule is one-directional — legitimate use passes
-  - [ ] `test_preflight_read_without_definition_stays_the_name_rule` — Input: code reading
+  - [x] `test_preflight_read_without_definition_stays_the_name_rule` — Input: code reading
         `DYNAMICS["x"]` with no module-level definition. Assertions: the existing
         undefined-name violation fires (step 7), not 6a. Sufficiency: no double-jeopardy
         drift between the two rules
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/test_preflight.py
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/test_preflight.py
       -x` then the full engine set — fix until green
-- [ ] **STEP 6 (Contract re-verification)**: rules 1–6 and 7–8 unchanged (the pre-existing
+- [x] **STEP 6 (Contract re-verification)**: rules 1–6 and 7–8 unchanged (the pre-existing
       preflight tests pass untouched); the gate still fails open on analysis errors
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/preflight.py` and
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/preflight.py` and
       `tests/engine/test_preflight.py`
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 7: `StepGenerator` threading + `check_step_compliance` + the frozen prompt mirrors

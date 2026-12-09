@@ -48,7 +48,7 @@ def check_step_code(code: str) -> str | None:  # noqa: PLR0911 — one return pe
         )
 
     try:
-        return _unused_imports(tree) or _undefined_names(tree)
+        return _unused_imports(tree) or _dynamics_defined_not_read(tree) or _undefined_names(tree)
     except Exception:
         return None
 
@@ -179,6 +179,60 @@ def _unused_imports(tree: ast.Module) -> str | None:
     noun = "import" if len(unused) == 1 else "imports"
 
     return f"preflight violation: unused {noun} {clauses} — import only what the step uses"
+
+
+def _dynamics_defined_not_read(tree: ast.Module) -> str | None:
+    """Detect a module-level DYNAMICS binding the code never reads — dead channel weight.
+
+    One-directional: a DYNAMICS load without any definition stays the flat
+    name-resolution rule; a candidate that neither defines nor reads it is
+    judged by the compliance gate alone.
+
+    Args:
+        tree: the parsed module of the candidate.
+
+    Returns:
+        The violation text — the module binds ``DYNAMICS`` at the top level
+        but never loads the name; ``None`` — no such definition or the name
+        is read somewhere.
+    """
+    defined = any(_binds_dynamics(node) for node in tree.body)
+
+    if not defined:
+        return None
+
+    loaded = any(
+        isinstance(node, ast.Name) and node.id == "DYNAMICS" and isinstance(node.ctx, ast.Load)
+        for node in ast.walk(tree)
+    )
+
+    if loaded:
+        return None
+
+    return (
+        "preflight violation: the module defines DYNAMICS but never reads it — "
+        'remove the dict or read it as DYNAMICS["name"]'
+    )
+
+
+def _binds_dynamics(node: ast.stmt) -> bool:
+    """Match a statement whose assignment target is the plain module-level name ``DYNAMICS``.
+
+    Args:
+        node: the statement to test.
+
+    Returns:
+        True — an ``Assign`` target, an ``AnnAssign`` target or an
+        ``AugAssign`` target is ``ast.Name`` with id ``DYNAMICS``;
+        False — any other shape.
+    """
+    if isinstance(node, ast.Assign):
+        return any(isinstance(target, ast.Name) and target.id == "DYNAMICS" for target in node.targets)
+
+    if isinstance(node, (ast.AnnAssign, ast.AugAssign)):
+        return isinstance(node.target, ast.Name) and node.target.id == "DYNAMICS"
+
+    return False
 
 
 def _imports_at_runtime(tree: ast.Module) -> bool:
