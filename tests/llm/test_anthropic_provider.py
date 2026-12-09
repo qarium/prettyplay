@@ -103,7 +103,11 @@ def text_block(answer: str) -> SimpleNamespace:
 
 def make_status_error(error_class: type[Exception], status: int, headers: dict | None = None) -> Exception:
     """Build an SDK status error over a faked response for the transport wiring tests."""
-    response = SimpleNamespace(status_code=status, headers=headers or {}, request=SimpleNamespace())
+    # the SDK constructor sanitizes the response — it reads request.headers, history and next_request
+    request = SimpleNamespace(headers={})
+    response = SimpleNamespace(
+        status_code=status, headers=headers or {}, request=request, history=[], next_request=None
+    )
 
     return error_class("boom", response=response, body=None)
 
@@ -1162,7 +1166,7 @@ class TestAnthropicProviderTransportWiring:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
-        outcomes: list[object] = [APIConnectionError(request=SimpleNamespace()), WORKING_CODE]
+        outcomes: list[object] = [APIConnectionError(request=SimpleNamespace(headers={})), WORKING_CODE]
         calls: list[int] = []
 
         def create(**_kwargs: object) -> object:

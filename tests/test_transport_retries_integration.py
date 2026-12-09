@@ -100,7 +100,7 @@ class TestTransportRetriesBudgetNeutrality:
             caplog: the WARNING trace of the retry.
         """
         outcomes: list[object] = [
-            APIConnectionError(request=SimpleNamespace()),
+            APIConnectionError(request=SimpleNamespace(headers={})),
             SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=WORKING_CODE))]),
         ]
 
@@ -173,8 +173,8 @@ class TestTransportRetriesBudgetNeutrality:
         verdict = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="[]"))])
         outcomes: list[object] = [
             generation,
-            APIConnectionError(request=SimpleNamespace()),
-            verdict if recovers else APIConnectionError(request=SimpleNamespace()),
+            APIConnectionError(request=SimpleNamespace(headers={})),
+            verdict if recovers else APIConnectionError(request=SimpleNamespace(headers={})),
         ]
 
         def create(**_kwargs: object) -> object:
