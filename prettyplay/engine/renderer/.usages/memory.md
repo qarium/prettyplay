@@ -22,3 +22,9 @@ memory.publish({"name": "Book"})  # atomic, after full acceptance only
 - The executor — after a validated successful replay of cached code
 - The engines — at the candidate acceptance point (after the compliance gate)
 - The group recovery — per accepted row step; a later group failure never rolls back accepted publications
+
+## Dynamic reads at execution
+
+A `{% dynamic name %}` reference checks availability at render but reads the value at execution:
+the resolution reads the latest published capture — a capture republished by a later accepted
+step is what a subsequent execution of the dynamic step observes.

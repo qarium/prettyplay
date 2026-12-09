@@ -54,6 +54,14 @@ Prepared-instruction parity: every generation request renders the prepared instr
 
 Input-bindings and result-declarations parity: a non-empty inputs mapping renders as the INPUTS block immediately after the STEP line (one name = value line per binding); a non-empty declarations list renders as the RESULTS block immediately after INPUTS stating the result contract — the code returns a dictionary of exactly the declared names to non-blank observed page strings; empty inputs — no INPUTS block, empty declarations — no RESULTS block and the success-without-result form. Both providers render the blocks identically at the same positions. A parity requirement, not a capability difference.
 
+Dynamics parity: a generation or compliance request with a non-empty dynamics list renders it as
+its own DYNAMICS block immediately after the RESULTS block (after the INPUTS block when no
+results are declared) — one line per binding: the name, the source (a call input resolved fresh
+at every execution, or a memory capture) and the code-access form DYNAMICS["name"]. The INPUTS
+block renders the static bindings only — every dynamic name is excluded from it and lives in the
+DYNAMICS block alone; the stringified value form of a static binding stays as it was. Resolved
+dynamic values never enter any request. A parity requirement, not a capability difference.
+
 Compliance parity: the gate request uses the same prepared instruction, INPUTS and RESULTS representation in both providers. The reviewer sees the exact result contract next to the STEP line before ATTEMPT HISTORY, the optional PAGE STRUCTURE block of the registry the generation request carried and CODE; it never sees the raw template sentence.
 
 Classification parity: ordinary classification renders its `step_text` input as the prepared instruction in the STEP block, identically in both providers. Group diagnosis renders prior scenario and group trace instruction fields, plus the prepared failed STEP. Raw template sentences stay local to cache addressing and re-rendering.
@@ -88,7 +96,8 @@ executed candidate before caching — never for replayed cached code, never when
 is off or generation_prompt is empty (zero calls).
 
 The request carries the gate system prompt and INSTRUCTIONS, STEP (with its STEP TYPE line),
-optional INPUTS and RESULTS, ATTEMPT HISTORY and CODE blocks; the answer is a JSON list of findings:
+optional INPUTS (static bindings only) and RESULTS, the optional DYNAMICS block, ATTEMPT HISTORY
+and CODE blocks; the answer is a JSON list of findings:
 
 [{"instruction": "...", "priority": "high", "explanation": "...", "dimension": "instruction"}]
 

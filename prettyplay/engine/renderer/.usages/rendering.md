@@ -47,6 +47,33 @@ prepared.addressing_text  # "For the item named Book, read its tags into {% var 
 - both texts observe one snapshot and one set of branch decisions — they never disagree
 - substituted values are data and never re-rendered; `{% raw %}` blocks stay literal in both texts
 
+## Dynamic references — the `{% dynamic %}` tag
+
+```python
+prepared = render_step(
+    text="open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}",
+    step_type="action",
+    memory=memory,           # item published by an earlier accepted step
+    vars={"otp": fetch_otp}, # a callable: resolved at every execution, never here
+)
+prepared.instruction       # "open the item named <dynamic:item> and enter the code <dynamic:otp>"
+prepared.addressing_text   # "open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}"
+prepared.dynamics          # [DynamicBinding(name="item", source="memory"),
+                           #  DynamicBinding(name="otp", source="vars")]
+```
+
+- The value never enters either text: the address never depends on it — one template, one
+  cache entry, any values across runs
+- Availability is checked at render against the same snapshot as `{{ }}`: an absent `vars`
+  entry or an unpublished capture fails loudly naming the reference, before any code runs
+- A repeated reference to one name from the same source is allowed — a read, not a slot; valid in `expect` too
+- One name reached through both sources (`{% dynamic name %}` and `{% dynamic vars.name %}`) fails
+  loudly — the runtime channel keys by name alone, so the sources must not collide
+- `vars` values may be of any type; a callable is never called by the renderer — the executor
+  resolves it at every execution and writes the value into the `DYNAMICS` dict of the step code
+- The bindings list is the render-time contract: engines render it as the request DYNAMICS
+  block (names, sources, access forms — never values) and the executor resolves it per execution
+
 ## Authoring errors
 
 Raised as the loud actionable `PrettyplayError` before any step-code execution. The facade has already resolved or opened its page before calling the renderer; rendering itself touches no browser:
@@ -55,6 +82,9 @@ Raised as the loud actionable `PrettyplayError` before any step-code execution. 
 - the reserved capture name `vars` or a non-Jinja-identifier name
 - an unavailable ordinary reference — the message names it; author-written `| default(...)` and `is defined` behave as authored
 - a capture declaration in an assertion step
+- a dynamic tag of the wrong grammar shape — a non-identifier name, an attribute chain, a literal
+- a dynamic reference to an unavailable name — an absent vars entry, an unpublished capture
+- a dynamic name reached through both sources
 
 ## Literal Jinja in a sentence
 

@@ -50,7 +50,7 @@ step = generator.generate(
 
 Every candidate passes a deterministic check before any browser execution — syntax validity, a module-level
 `def step` function, no runtime `__import__` call, no leaked `page.route` without its `page.unroute`, no
-`expect(...)` assertion trailing the step's own `page.goto`, no unused import and name resolution
+`expect(...)` assertion trailing the step's own `page.goto`, no unused import and name resolution, no module-level `DYNAMICS` dict the code never reads
 (`check_step_code`, stdlib `ast`; the one-argument form of the step function resolves at execution, never here). A
 candidate that does not compile, has no step function, imports at runtime, leaks a route, self-confirms its own
 navigation or loads a name bound nowhere (a
@@ -68,6 +68,23 @@ Navigation-confirmation detection compares independently collected source positi
 nested goto calls followed by expect are blocked regardless of AST traversal order, including calls on
 the same line. Expectations that precede every goto remain allowed; this is a structural source-order
 check, not control-flow or alias analysis.
+
+## Dynamic references — the DYNAMICS channel
+
+A step prepared with `{% dynamic %}` references carries them end to end:
+
+- every generation and regeneration request renders the DYNAMICS block — one line per name with
+  its source (a call input resolved fresh at every execution, or a memory capture) and the
+  code-access form `DYNAMICS["name"]`; the INPUTS block carries the static bindings only
+- every candidate execution — first run, settle retry, cached replay, healing and steering
+  alike — resolves the current values inside `run_step_code` and writes them into the module
+  `DYNAMICS` dict before the step call: a callable input is invoked once per execution, a plain
+  value is placed as-is, a memory reference reads the latest published capture
+- the candidate code defines the module-level `DYNAMICS = {}` dict and reads
+  `DYNAMICS["name"]` — taught by the system prompt, economized by the pre-flight gate (defined
+  but never read is a violation)
+- resolved values never reach a request, log record or event: the inputs line and the
+  step_inputs event render a dynamic name as `name = <dynamic>`
 
 ## Result contract
 
