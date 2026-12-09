@@ -19,6 +19,22 @@ from .memory import StepMemory
 _ATTRIBUTE_MISS = re.compile(r"^'dict object' has no attribute '([^']+)'$")
 
 
+class DynamicBinding(BaseModel):
+    """One dynamic reference of a step sentence — the runtime value channel binding.
+
+    Args:
+        name: The referenced name — a call input name for the ``vars`` source, a
+            memory capture name for the ``memory`` source.
+        source: The namespace label of the reference — one of the closed set
+            ``vars`` | ``memory``.
+    """
+
+    model_config = ConfigDict(kw_only=True, frozen=True)
+
+    name: str = ""
+    source: str = ""
+
+
 class PreparedStep(BaseModel):
     """The render product of one step sentence — what the agent cycle works with after preparation.
 
@@ -27,16 +43,20 @@ class PreparedStep(BaseModel):
         addressing_text: The addressing text — the same rendered sentence with the
             reached capture tags kept verbatim; what the caller builds the cache
             identity from.
-        inputs: The call-local input bindings of this step; empty — none.
+        inputs: The call-local input bindings of this step, values of any type as
+            passed; empty — none.
         declarations: The reached capture-tag names, in execution order; empty — no memory writes.
+        dynamics: The reached dynamic references, in first-reach order; empty — no
+            runtime reads.
     """
 
     model_config = ConfigDict(kw_only=True, frozen=True)
 
     instruction: str = ""
     addressing_text: str = ""
-    inputs: dict[str, str] = {}
+    inputs: dict[str, object] = {}
     declarations: list[str] = []
+    dynamics: list[DynamicBinding] = []
 
     @property
     def has_declarations(self) -> bool:

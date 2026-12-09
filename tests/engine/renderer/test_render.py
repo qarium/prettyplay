@@ -7,7 +7,7 @@ import jinja2.filters
 import prettyplay.engine.renderer.render as render_module
 import pydantic
 import pytest
-from prettyplay.engine.renderer import PreparedStep, StepMemory, render_step
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory, render_step
 from prettyplay.failures import PrettyplayError
 
 
@@ -25,8 +25,14 @@ class TestPreparedStepContract:
     def test_is_a_pydantic_base_model(self) -> None:
         assert issubclass(PreparedStep, pydantic.BaseModel)
 
-    def test_declares_exactly_four_fields(self) -> None:
-        assert set(PreparedStep.model_fields) == {"instruction", "addressing_text", "inputs", "declarations"}
+    def test_declares_exactly_five_fields(self) -> None:
+        assert set(PreparedStep.model_fields) == {
+            "instruction",
+            "addressing_text",
+            "inputs",
+            "declarations",
+            "dynamics",
+        }
 
     def test_fields_have_empty_defaults(self) -> None:
         prepared = PreparedStep()
@@ -35,6 +41,17 @@ class TestPreparedStepContract:
         assert prepared.addressing_text == ""
         assert prepared.inputs == {}
         assert prepared.declarations == []
+        assert prepared.dynamics == []
+
+    def test_inputs_accept_non_string_values(self) -> None:
+        prepared = PreparedStep(inputs={"n": 7})
+
+        assert prepared.inputs == {"n": 7}
+
+    def test_dynamics_accepts_dynamic_bindings(self) -> None:
+        prepared = PreparedStep(dynamics=[DynamicBinding(name="otp", source="vars")])
+
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
 
     def test_exposes_the_addressing_text_attribute(self) -> None:
         prepared = PreparedStep(instruction="click Save", addressing_text="click Save")
@@ -56,6 +73,71 @@ class TestPreparedStepContract:
 
         assert PreparedStep().has_declarations is False
         assert PreparedStep(declarations=["name"]).has_declarations is True
+
+
+class TestDynamicBindingContract:
+    """Contract tests: facade import, kw_only shape, empty defaults, frozen."""
+
+    def test_is_importable_from_facade(self) -> None:
+        assert isinstance(DynamicBinding, type)
+
+    def test_is_listed_in_the_facade_all(self) -> None:
+        import prettyplay.engine.renderer  # noqa: PLC0415 — cell facade check
+
+        assert "DynamicBinding" in prettyplay.engine.renderer.__all__
+
+    def test_is_a_pydantic_base_model(self) -> None:
+        assert issubclass(DynamicBinding, pydantic.BaseModel)
+
+    def test_declares_exactly_two_fields(self) -> None:
+        assert set(DynamicBinding.model_fields) == {"name", "source"}
+
+    def test_fields_are_strings_with_empty_defaults(self) -> None:
+        binding = DynamicBinding()
+
+        assert binding.name == ""
+        assert binding.source == ""
+
+    def test_construction_is_keyword_only(self) -> None:
+        binding = DynamicBinding(name="otp", source="vars")
+
+        assert binding.name == "otp"
+        assert binding.source == "vars"
+
+        with pytest.raises(TypeError):
+            DynamicBinding("otp", "vars")  # type: ignore[misc]
+
+    def test_model_is_frozen(self) -> None:
+        binding = DynamicBinding(name="otp", source="vars")
+
+        with pytest.raises(pydantic.ValidationError):
+            binding.source = "memory"  # type: ignore[misc]
+
+
+class TestDynamicBindingLogic:
+    """Logic tests: value equality, immutability, plain-string sources, native input types."""
+
+    def test_dynamic_binding_is_an_immutable_value_carrier(self) -> None:
+        first = DynamicBinding(name="otp", source="vars")
+        second = DynamicBinding(name="otp", source="vars")
+
+        assert first == second
+
+        with pytest.raises(pydantic.ValidationError):
+            first.name = "item"  # type: ignore[misc]
+
+        for source in ("vars", "memory"):
+            assert DynamicBinding(name="x", source=source).source == source
+            assert type(DynamicBinding(name="x", source=source).source) is str
+
+    def test_prepared_step_inputs_keep_native_types(self) -> None:
+        sentinel = object()
+
+        prepared = PreparedStep(instruction="i", addressing_text="a", inputs={"otp": sentinel, "n": 7})
+
+        assert prepared.inputs["otp"] is sentinel
+        assert prepared.inputs["n"] == 7
+        assert type(prepared.inputs["n"]) is int
 
 
 class TestRenderStepContract:

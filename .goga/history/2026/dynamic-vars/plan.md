@@ -514,51 +514,51 @@ one of the closed set `vars` | `memory`. `PreparedStep` gains `dynamics: list[Dy
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 2 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/renderer/test_render.py` (extend
+- [x] **STEP 0 (Declaration)**: declare Task 2 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/renderer/test_render.py` (extend
       `TestPreparedStepContract`; add `TestDynamicBindingContract`): `DynamicBinding`
-  - [ ] `DynamicBinding` importable from `prettyplay.engine.renderer` and listed in its
+  - [x] `DynamicBinding` importable from `prettyplay.engine.renderer` and listed in its
         `__all__`
-  - [ ] it is a pydantic v2 `BaseModel`, kw_only (construction with keywords works,
+  - [x] it is a pydantic v2 `BaseModel`, kw_only (construction with keywords works,
         positional does not), frozen (mutation raises `ValidationError`)
-  - [ ] field set exactly `{name, source}`, both `str`, both with empty-string defaults
-  - [ ] `PreparedStep` declares exactly five fields:
+  - [x] field set exactly `{name, source}`, both `str`, both with empty-string defaults
+  - [x] `PreparedStep` declares exactly five fields:
         `{instruction, addressing_text, inputs, declarations, dynamics}` — UPDATE the existing
         `test_declares_exactly_four_fields` to five (it pins the old shape, not behavior);
         `inputs` annotation accepts a non-string value (e.g. `{"n": 7}` constructs); `dynamics`
         defaults to `[]` and accepts `[DynamicBinding(name="otp", source="vars")]`;
         update the existing facade `__all__` listing test to include `DynamicBinding`
       (expected to fail at this stage — the model does not exist yet)
-- [ ] **STEP 2 (Implementation)**:
-  - [ ] **REPL cycle (M-R1–M-R3)**: in `/opt/project/bin/python` construct
+- [x] **STEP 2 (Implementation)**:
+  - [x] **REPL cycle (M-R1–M-R3)**: in `/opt/project/bin/python` construct
         `DynamicBinding(name="otp", source="vars")`, inspect `.model_fields`,
         `model_config`; try `binding.source = "memory"` (frozen → error); reload
         (`importlib.reload`) after each edit; migrate the verified model into `render.py`
-  - [ ] Define `DynamicBinding` in `prettyplay/engine/renderer/render.py` per M-C4 (pydantic
+  - [x] Define `DynamicBinding` in `prettyplay/engine/renderer/render.py` per M-C4 (pydantic
         v2, kw_only, empty defaults, frozen), Google-style docstring (M-C7)
-  - [ ] Widen `PreparedStep.inputs` to `dict[str, object]`; add
+  - [x] Widen `PreparedStep.inputs` to `dict[str, object]`; add
         `dynamics: list[DynamicBinding] = []`; update the class docstring (Args per M-C7)
-  - [ ] Add `DynamicBinding` to the imports and `__all__` of
+  - [x] Add `DynamicBinding` to the imports and `__all__` of
         `prettyplay/engine/renderer/__init__.py`
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/renderer/test_render.py -v` — the contract tests pass
-- [ ] **STEP 4 (Logic tests)**:
-  - [ ] `test_dynamic_binding_is_an_immutable_value_carrier`: two constructions with equal
+- [x] **STEP 4 (Logic tests)**:
+  - [x] `test_dynamic_binding_is_an_immutable_value_carrier`: two constructions with equal
         keywords compare equal; mutation raises; `source` keeps the closed-set values as plain
         strings (no enum machinery — the contract's closed set is a convention, mirrored by
         the render grammar)
-  - [ ] `test_prepared_step_inputs_keep_native_types`: `PreparedStep(instruction="i",
+  - [x] `test_prepared_step_inputs_keep_native_types`: `PreparedStep(instruction="i",
         addressing_text="a", inputs={"otp": object(), "n": 7})` keeps identity and type
         (no stringification at the model layer)
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/renderer/
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/renderer/
       test_render.py tests/engine/renderer/ -x` — fix implementation (never tests) until green
-- [ ] **STEP 6 (Contract re-verification)**: facade import
+- [x] **STEP 6 (Contract re-verification)**: facade import
       `from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory,
       render_step, validate_step_result` works; `__all__` lists all five names
-- [ ] **STEP 7 (Lint)**: `/opt/project/bin/ruff check prettyplay/engine/renderer/` and
+- [x] **STEP 7 (Lint)**: `/opt/project/bin/ruff check prettyplay/engine/renderer/` and
       `/opt/project/bin/ruff format --check prettyplay/engine/renderer/
       tests/engine/renderer/` — fix per M-L3
-- [ ] **STEP 8 (Completion)**: mark checkboxes; full-suite check
+- [x] **STEP 8 (Completion)**: mark checkboxes; full-suite check
       (`/opt/project/bin/python -m pytest tests/ -x`, count ≥ baseline); → REVIEW → APPROVAL
       → commit (M-G2) → NEXT TASK
 
