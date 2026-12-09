@@ -162,13 +162,160 @@ class TestRenderStepContract:
         assert annotations["text"] is str
         assert annotations["step_type"] is str
         assert annotations["memory"] is StepMemory
-        assert annotations["vars"] == dict[str, str] | None
+        assert annotations["vars"] == dict[str, object] | None
         assert annotations["return"] is PreparedStep
 
     def test_returns_a_prepared_step_for_a_plain_sentence(self) -> None:
         prepared = render_step("click Save", "action", StepMemory(), None)
 
         assert isinstance(prepared, PreparedStep)
+
+
+class TestDynamicReferencesContract:
+    """Contract tests: the {% dynamic %} reference grammar of render_step."""
+
+    def test_accepts_any_typed_vars_and_returns_a_dynamics_list(self) -> None:
+        prepared = render_step("click Save", "action", StepMemory(), {"otp": object(), "n": 7})
+
+        assert isinstance(prepared, PreparedStep)
+        assert isinstance(prepared.dynamics, list)
+
+    def test_vars_annotation_is_any_typed(self) -> None:
+        annotations = render_step.__annotations__
+
+        assert annotations["vars"] == dict[str, object] | None
+
+    def test_reached_vars_reference_appends_its_binding(self) -> None:
+        prepared = render_step("enter {% dynamic vars.otp %}", "action", StepMemory(), {"otp": "111"})
+
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+
+    def test_reached_memory_reference_appends_its_binding(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        prepared = render_step("open the {% dynamic item %}", "action", memory, None)
+
+        assert prepared.dynamics == [DynamicBinding(name="item", source="memory")]
+
+
+class TestDynamicReferencesLogic:
+    """Logic tests: the dynamic reference scenarios of the design — placeholders, bindings, hygiene."""
+
+    def test_dynamic_reference_renders_placeholder_and_verbatim_tag(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        prepared = render_step("open the item named {% dynamic item %}", "action", memory, None)
+
+        assert prepared.instruction == "open the item named <dynamic:item>"
+        assert prepared.addressing_text == "open the item named {% dynamic item %}"
+        assert prepared.dynamics == [DynamicBinding(name="item", source="memory")]
+
+    def test_dynamic_bindings_recorded_in_first_reach_order_with_dedup(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        fetch_otp = lambda: "111"  # noqa: E731 — the plan's callable input
+
+        prepared = render_step(
+            "enter {% dynamic vars.otp %} for {% dynamic item %} then {% dynamic vars.otp %}",
+            "action",
+            memory,
+            {"otp": fetch_otp, "total": 199.95},
+        )
+
+        assert [(b.name, b.source) for b in prepared.dynamics] == [("otp", "vars"), ("item", "memory")]
+        assert prepared.instruction == "enter <dynamic:otp> for <dynamic:item> then <dynamic:otp>"
+
+    def test_dynamic_reference_valid_in_assertion(self) -> None:
+        prepared = render_step("the total shows {% dynamic vars.total %}", "assertion", StepMemory(), {"total": 199.95})
+
+        assert prepared.dynamics == [DynamicBinding(name="total", source="vars")]
+
+    def test_static_non_string_interpolation_stringifies(self) -> None:
+        prepared = render_step("the total shows {{ vars.total }}", "assertion", StepMemory(), {"total": 199.95})
+
+        assert prepared.instruction == "the total shows 199.95"
+        assert prepared.addressing_text == "the total shows 199.95"
+
+    def test_render_never_invokes_callable_inputs(self) -> None:
+        calls: list[int] = []
+        probe = lambda: calls.append(1) or "111"  # noqa: E731 — the plan's probe
+
+        prepared = render_step(
+            "enter {% dynamic vars.otp %} and see {{ vars.otp }}", "action", StepMemory(), {"otp": probe}
+        )
+
+        assert calls == []
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+        assert prepared.instruction == f"enter <dynamic:otp> and see {probe}"
+        assert "111" not in prepared.instruction.replace(str(probe), "")
+
+    def test_dynamic_reference_to_absent_vars_entry_fails_at_render(self) -> None:
+        with pytest.raises(PrettyplayError) as excinfo:
+            render_step("enter {% dynamic vars.otp %}", "action", StepMemory(), None)
+
+        assert "'vars.otp'" in str(excinfo.value)
+        assert "call input" in str(excinfo.value)
+
+    def test_dynamic_reference_to_unpublished_capture_fails_at_render(self) -> None:
+        with pytest.raises(PrettyplayError) as excinfo:
+            render_step("open {% dynamic item %}", "action", StepMemory(), None)
+
+        assert "'item'" in str(excinfo.value)
+        assert "published capture" in str(excinfo.value)
+
+    @pytest.mark.parametrize("text", ["{% dynamic vars.otp.extra %}", '{% dynamic "otp" %}'])
+    def test_dynamic_tag_grammar_rejects_non_identifier(self, text: str) -> None:
+        with pytest.raises(PrettyplayError, match="the dynamic reference tag expects one Jinja identifier"):
+            render_step(text, "action", StepMemory(), {"otp": "111"})
+
+    def test_dynamic_same_name_from_two_sources_fails_at_render(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        with pytest.raises(PrettyplayError) as excinfo:
+            render_step(
+                "open {% dynamic item %} then type {% dynamic vars.item %}", "action", memory, {"item": "token"}
+            )
+
+        assert "'item'" in str(excinfo.value)
+        assert "memory" in str(excinfo.value)
+        assert "vars" in str(excinfo.value)
+
+    def test_lone_vars_dynamic_name_is_the_unavailable_memory_error(self) -> None:
+        with pytest.raises(PrettyplayError) as excinfo:
+            render_step("read {% dynamic vars %}", "action", StepMemory(), {"x": 1})
+
+        assert "'vars'" in str(excinfo.value)
+        assert "published capture" in str(excinfo.value)
+        assert "the dynamic reference tag expects" not in str(excinfo.value)
+
+    def test_inactive_branch_contributes_no_binding(self) -> None:
+        prepared = render_step(
+            "{% if false %}{% dynamic vars.otp %}{% endif %}done", "action", StepMemory(), {"otp": 1}
+        )
+
+        assert prepared.dynamics == []
+        assert prepared.instruction == "done"
+        assert prepared.addressing_text == "done"
+
+    def test_raw_block_keeps_dynamic_tag_literal(self) -> None:
+        prepared = render_step("{% raw %}{% dynamic vars.otp %} {% endraw %}", "action", StepMemory(), None)
+
+        assert prepared.instruction == "{% dynamic vars.otp %} "
+        assert prepared.addressing_text == "{% dynamic vars.otp %} "
+        assert prepared.dynamics == []
+
+    def test_authored_placeholder_literal_coexists_with_real_tag(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        prepared = render_step("open <dynamic:item> named {% dynamic item %}", "action", memory, None)
+
+        assert prepared.instruction.count("<dynamic:item>") == 2
+        assert prepared.instruction == "open <dynamic:item> named <dynamic:item>"
+        assert prepared.addressing_text == "open <dynamic:item> named {% dynamic item %}"
 
 
 class TestRenderStepLogic:

@@ -670,8 +670,8 @@ placeholder occurrences in the instruction — the addressing text keeps them un
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 3 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/renderer/test_render.py` (new class
+- [x] **STEP 0 (Declaration)**: declare Task 3 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/renderer/test_render.py` (new class
       `TestDynamicReferencesContract`): `render_step` accepts a four-argument call with
       any-typed `vars` (`{"otp": object(), "n": 7}`) and returns a `PreparedStep` whose
       `dynamics` is a `list[DynamicBinding]`; the signature annotation of `vars` is
@@ -679,37 +679,37 @@ placeholder occurrences in the instruction — the addressing text keeps them un
       `{% dynamic vars.otp %}` appends `DynamicBinding(name="otp", source="vars")`; a reached
       `{% dynamic item %}` (published capture) appends `DynamicBinding(name="item",
       source="memory")` (expected to fail — the grammar does not exist yet)
-- [ ] **STEP 2 (Implementation)** in `prettyplay/engine/renderer/render.py`:
-  - [ ] **REPL cycle (M-R1–M-R3)**: with a `StepMemory` publishing `{"item": "Book"}`, evaluate
+- [x] **STEP 2 (Implementation)** in `prettyplay/engine/renderer/render.py`:
+  - [x] **REPL cycle (M-R1–M-R3)**: with a `StepMemory` publishing `{"item": "Book"}`, evaluate
         `render_step("open the item named {% dynamic item %}", "action", memory, None)` in the
         REPL after each increment — first the grammar (placeholder appears), then availability
         (unpublished name fails loudly), then the collision; reload the module after every
         edit (`importlib.reload`); migrate verified code into `render.py`
-  - [ ] Parameterize the existing span scanner (`_var_tag_spans` family) by tag word —
+  - [x] Parameterize the existing span scanner (`_var_tag_spans` family) by tag word —
         `_tag_spans(text)` returns both the `{% var %}` and `{% dynamic %}` verbatim span
         queues in source order (raw blocks and comments skipped; the existing scan
         discipline)
-  - [ ] Implement `_MarkedDynamicExtension` mirroring `_MarkedVarExtension`: per-render span
+  - [x] Implement `_MarkedDynamicExtension` mirroring `_MarkedVarExtension`: per-render span
         queue, vars-inputs/memory-snapshot references, `bindings` list (first-reach, deduped
         per (name, source)), `markers` map, the `parse()` grammar (shapes A/B above) and the
         `_record` availability + collision + first-reach logic
-  - [ ] Dynamic marker: `dynamic {occurrence} {secrets.token_hex(8)}` (the capture-marker
+  - [x] Dynamic marker: `dynamic {occurrence} {secrets.token_hex(8)}` (the capture-marker
         discipline)
-  - [ ] Implement `_restore_dynamic_sources(output, markers, instruction, addressing)`:
+  - [x] Implement `_restore_dynamic_sources(output, markers, instruction, addressing)`:
         instruction ← `<dynamic:NAME>` at each marker position; addressing ← the verbatim
         span; exactly-once occurrence guard per marker (mirroring the capture restore)
-  - [ ] Wire `render_step`: one `Environment` with both marked extensions; pass the snapshot
+  - [x] Wire `render_step`: one `Environment` with both marked extensions; pass the snapshot
         and inputs to the dynamic extension; second restore pass; build the five-field
         `PreparedStep` (`inputs=vars as passed` — the callable never invoked, non-strings
         keep types); keep the `except PrettyplayError: raise` routing; the assertion gate
         inspects `declarations` only (dynamic references valid in `expect`)
-  - [ ] Widen the `vars` parameter annotation to `dict[str, object] | None`; update the
+  - [x] Widen the `vars` parameter annotation to `dict[str, object] | None`; update the
         docstring (M-C7)
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/renderer/test_render.py -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** in `tests/engine/renderer/test_render.py` — the design's test
+- [x] **STEP 4 (Logic tests)** in `tests/engine/renderer/test_render.py` — the design's test
       scenarios, verbatim:
-  - [ ] `test_dynamic_reference_renders_placeholder_and_verbatim_tag` — Setup:
+  - [x] `test_dynamic_reference_renders_placeholder_and_verbatim_tag` — Setup:
         `StepMemory` with `publish({"item": "Book"})`; no vars. Input:
         `render_step("open the item named {% dynamic item %}", "action", memory, None)`.
         Assertions: `prepared.instruction == "open the item named <dynamic:item>"`;
@@ -717,23 +717,23 @@ placeholder occurrences in the instruction — the addressing text keeps them un
         `prepared.dynamics == [DynamicBinding(name="item", source="memory")]`. Sufficiency:
         pins the core render contract — the value-independent instruction placeholder and the
         verbatim addressing tag (one cache entry across values)
-  - [ ] `test_dynamic_bindings_recorded_in_first_reach_order_with_dedup` — Setup: memory
+  - [x] `test_dynamic_bindings_recorded_in_first_reach_order_with_dedup` — Setup: memory
         publishes `{"item": "Book"}`; `vars={"otp": fetch_otp, "total": 199.95}`. Input:
         `"enter {% dynamic vars.otp %} for {% dynamic item %} then {% dynamic vars.otp %}"`.
         Assertions: `[(b.name, b.source) for b in prepared.dynamics] == [("otp", "vars"),
         ("item", "memory")]`; the instruction carries three placeholders (two
         `<dynamic:otp>`). Sufficiency: first-reach order + repeat tolerance — the DYNAMICS
         block renders one line per name
-  - [ ] `test_dynamic_reference_valid_in_assertion` — Setup: `vars={"total": 199.95}`.
+  - [x] `test_dynamic_reference_valid_in_assertion` — Setup: `vars={"total": 199.95}`.
         Input: `render_step("the total shows {% dynamic vars.total %}", "assertion", memory,
         vars)`. Assertions: no raise; `prepared.dynamics` has one vars binding. Sufficiency:
         a read is not a capture — assertions accept dynamic references
-  - [ ] `test_static_non_string_interpolation_stringifies` — Setup: `vars={"total": 199.95}`.
+  - [x] `test_static_non_string_interpolation_stringifies` — Setup: `vars={"total": 199.95}`.
         Input: `render_step("the total shows {{ vars.total }}", "assertion", memory, vars)`.
         Assertions: `prepared.instruction == "the total shows 199.95"` and the same
         addressing text. Sufficiency: the any-typed widening keeps static semantics
         byte-identical through Jinja
-  - [ ] `test_render_never_invokes_callable_inputs` — Setup:
+  - [x] `test_render_never_invokes_callable_inputs` — Setup:
         `calls: list[int] = []; probe = lambda: calls.append(1) or "111"`;
         `vars={"otp": probe}`. Input: `render_step("enter {% dynamic vars.otp %} and see
         {{ vars.otp }}", "action", memory, vars)`. Assertions: `calls == []` after the
@@ -741,55 +741,55 @@ placeholder occurrences in the instruction — the addressing text keeps them un
         instruction carries `<dynamic:otp>` and the `str(probe)` text, never `"111"`.
         Sufficiency: pins the single invocation point — `resolve_dynamics` at execution
         (review fix 5)
-  - [ ] `test_dynamic_reference_to_absent_vars_entry_fails_at_render` — Setup: empty vars; no
+  - [x] `test_dynamic_reference_to_absent_vars_entry_fails_at_render` — Setup: empty vars; no
         memory. Input: `render_step("enter {% dynamic vars.otp %}", "action", memory, None)`.
         Assertions: `PrettyplayError` naming `'vars.otp'` and the call-input source; raised
         at render (no cache object involved at all). Sufficiency: the loud availability
         error — symmetric to `StrictUndefined`
-  - [ ] `test_dynamic_reference_to_unpublished_capture_fails_at_render` — Setup: empty
+  - [x] `test_dynamic_reference_to_unpublished_capture_fails_at_render` — Setup: empty
         memory. Input: `render_step("open {% dynamic item %}", "action", memory, None)`.
         Assertions: `PrettyplayError` naming `'item'` and the memory source. Sufficiency: the
         memory half of the availability rule
-  - [ ] `test_dynamic_tag_grammar_rejects_non_identifier` — Input: `{% dynamic vars.otp.extra
+  - [x] `test_dynamic_tag_grammar_rejects_non_identifier` — Input: `{% dynamic vars.otp.extra
         %}` and `{% dynamic "otp" %}`. Assertions: `PrettyplayError` of the capture-tag
         grammar family naming the expected form. Sufficiency: the tag grammar mirrors the
         capture tag
-  - [ ] `test_dynamic_same_name_from_two_sources_fails_at_render` — Setup: `StepMemory` with
+  - [x] `test_dynamic_same_name_from_two_sources_fails_at_render` — Setup: `StepMemory` with
         `publish({"item": "Book"})`; `vars={"item": "token"}` — both namespaces hold `item`.
         Input: `render_step("open {% dynamic item %} then type {% dynamic vars.item %}",
         "action", memory, vars)`. Assertions: `PrettyplayError` naming `'item'` and both
         sources (memory and vars); no `PreparedStep` produced; nothing cached (render-level
         call). Sufficiency: pins the cross-source collision rule — the DYNAMICS channel keys
         by name alone, so a silent last-wins overwrite must stay impossible (review fix 1)
-  - [ ] `test_lone_vars_dynamic_name_is_the_unavailable_memory_error` — Setup: empty memory;
+  - [x] `test_lone_vars_dynamic_name_is_the_unavailable_memory_error` — Setup: empty memory;
         `vars={"x": 1}` (unused). Input: `render_step("read {% dynamic vars %}", "action",
         memory, vars)`. Assertions: `PrettyplayError` of the unavailable-family text naming
         `vars` and the memory source; NOT the capture-tag grammar message. Sufficiency: pins
         that a lone `vars` parses as a memory-source reference and fails on availability
         (review fix 4)
-  - [ ] `test_inactive_branch_contributes_no_binding` — Input: `"{% if false %}{% dynamic
+  - [x] `test_inactive_branch_contributes_no_binding` — Input: `"{% if false %}{% dynamic
         vars.otp %}{% endif %}done"` with `vars={"otp": 1}`. Assertions:
         `prepared.dynamics == []`; the instruction is `"done"`; the addressing text carries
         no tag. Sufficiency: branch symmetry with declarations; the one-render invariant
-  - [ ] `test_raw_block_keeps_dynamic_tag_literal` — Input: `"{% raw %}{% dynamic vars.otp %}
+  - [x] `test_raw_block_keeps_dynamic_tag_literal` — Input: `"{% raw %}{% dynamic vars.otp %}
         {% endraw %}"`. Assertions: both texts carry the literal tag text; no bindings; no
         availability check (the absent otp never errors). Sufficiency: the scanner/parser
         agreement over raw blocks
-  - [ ] `test_authored_placeholder_literal_coexists_with_real_tag` — Input: sentence
+  - [x] `test_authored_placeholder_literal_coexists_with_real_tag` — Input: sentence
         containing the literal text `<dynamic:item>` and a real `{% dynamic item %}` tag
         (memory holds `item`). Assertions: no marker-restore failure; the instruction carries
         two placeholder occurrences; the addressing text keeps exactly one verbatim tag beside
         the literal. Sufficiency: the opaque-marker discipline tolerates authored collisions;
         the address stays unambiguous
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/renderer/ -x`
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/renderer/ -x`
       — fix implementation until green; then the full suite — the pre-existing render tests
       (capture tags, static interpolation) must pass unchanged
-- [ ] **STEP 6 (Contract re-verification)**: renderer facade imports; `render_step` renders a
+- [x] **STEP 6 (Contract re-verification)**: renderer facade imports; `render_step` renders a
       capture-tag sentence byte-identically to the baseline (regression: the capture family is
       untouched semantically)
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/renderer/` and
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/renderer/` and
       `tests/engine/renderer/`
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 4: LLM port — `dynamics` in the signatures, static-only INPUTS, the DYNAMICS block
