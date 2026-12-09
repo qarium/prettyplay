@@ -324,9 +324,10 @@ class RecorderHook(StepHooks):
 
 @pytest.fixture(autouse=True)
 def no_llm_credentials(monkeypatch):
-    """Run without provider keys: the cached path needs none of them."""
+    """Run without provider credentials: the cached path needs none of them."""
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
 
 @pytest.fixture(autouse=True)

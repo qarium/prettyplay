@@ -19,7 +19,7 @@ pipeline:
   agent: claude
   env:
     <<: *claude-env
-    ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.3[1m]"
+    ANTHROPIC_DEFAULT_OPUS_MODEL: "glm-5.4[1m]"
 
 tools:
   autonomous: latest

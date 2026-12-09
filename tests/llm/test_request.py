@@ -39,7 +39,11 @@ ATTEMPT_RECORD = "execution failed\nurl: https://a.example -> https://b.example\
 
 def make_status_error(error_class: type[Exception], status: int, headers: dict | None = None) -> Exception:
     """Build an SDK status error over a faked response for the classification tests."""
-    response = SimpleNamespace(status_code=status, headers=headers or {}, request=SimpleNamespace())
+    # the SDK constructor sanitizes the response — it reads request.headers, history and next_request
+    request = SimpleNamespace(headers={})
+    response = SimpleNamespace(
+        status_code=status, headers=headers or {}, request=request, history=[], next_request=None
+    )
 
     return error_class("boom", response=response, body=None)
 
@@ -982,8 +986,8 @@ class TestClassifyFailures:
     @pytest.mark.parametrize(
         ("error", "expected"),
         [
-            pytest.param(openai.APIConnectionError(request=SimpleNamespace()), "connection", id="connection"),
-            pytest.param(openai.APITimeoutError(request=SimpleNamespace()), "timeout", id="sdk-timeout"),
+            pytest.param(openai.APIConnectionError(request=SimpleNamespace(headers={})), "connection", id="connection"),
+            pytest.param(openai.APITimeoutError(request=SimpleNamespace(headers={})), "timeout", id="sdk-timeout"),
             pytest.param(make_status_error(openai.RateLimitError, 429), "rate_limit", id="rate-limit"),
             pytest.param(make_status_error(openai.APIStatusError, 408), "timeout", id="http-408-timeout"),
             pytest.param(
@@ -1135,7 +1139,8 @@ class TestQuotaBodyEvidence:
         field: str,
         nested: bool,
     ) -> None:
-        response = SimpleNamespace(status_code=status, headers={}, request=SimpleNamespace())
+        request = SimpleNamespace(headers={})
+        response = SimpleNamespace(status_code=status, headers={}, request=request, history=[], next_request=None)
         evidence = {field: quota_label}
         body = {"error": evidence} if nested else evidence
         error = sdk.APIStatusError("quota exhausted", response=response, body=body)
@@ -1308,8 +1313,8 @@ class TestSendWithRetries:
     ) -> None:
         response = object()
         outcomes: list[object] = [
-            anthropic.APIConnectionError(request=SimpleNamespace()),
-            anthropic.APIConnectionError(request=SimpleNamespace()),
+            anthropic.APIConnectionError(request=SimpleNamespace(headers={})),
+            anthropic.APIConnectionError(request=SimpleNamespace(headers={})),
             response,
         ]
         calls: list[int] = []
@@ -1477,7 +1482,7 @@ class TestSendWithRetriesTerminal:
 
         def send() -> object:
             calls.append(1)
-            error = anthropic.APIConnectionError(request=SimpleNamespace())
+            error = anthropic.APIConnectionError(request=SimpleNamespace(headers={}))
             errors.append(error)
             raise error
 
@@ -1502,7 +1507,7 @@ class TestSendWithRetriesTerminal:
 
         def send() -> object:
             calls.append(1)
-            raise anthropic.APIConnectionError(request=SimpleNamespace())
+            raise anthropic.APIConnectionError(request=SimpleNamespace(headers={}))
 
         monkeypatch.setattr("time.sleep", sleeps.append)
 
@@ -1518,7 +1523,7 @@ class TestSendWithRetriesTerminal:
 
         def send() -> object:
             calls.append(1)
-            raise anthropic.APIConnectionError(request=SimpleNamespace())
+            raise anthropic.APIConnectionError(request=SimpleNamespace(headers={}))
 
         def interrupted(pause: float) -> None:
             raise KeyboardInterrupt
@@ -1542,7 +1547,7 @@ class TestSendWithRetriesEdges:
 
         def send() -> object:
             calls.append(1)
-            raise anthropic.APIConnectionError(request=SimpleNamespace())
+            raise anthropic.APIConnectionError(request=SimpleNamespace(headers={}))
 
         monkeypatch.setattr("time.sleep", sleeps.append)
         monkeypatch.setattr("random.uniform", lambda _a, _b: 0.0)
@@ -1618,7 +1623,7 @@ class TestSendWithRetriesEdges:
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
         request_kwargs = {"api_key": "secret-token", "messages": [{"role": "user", "content": "secret-token"}]}
-        outcomes: list[object] = [anthropic.APIConnectionError(request=SimpleNamespace()), "ok"]
+        outcomes: list[object] = [anthropic.APIConnectionError(request=SimpleNamespace(headers={})), "ok"]
 
         def send() -> str:
             _ = request_kwargs  # the closure carries the payload; the retry record must never see it

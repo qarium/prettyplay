@@ -341,7 +341,7 @@ A non-empty browser.endpoint switches the test to a remote connect. The scheme p
 
 ## Rules
 
-- LLM API keys are never stored in the config file — secrets come only from environment variables: OPENAI_API_KEY for openai, ANTHROPIC_API_KEY for anthropic
+- LLM API keys are never stored in the config file — secrets come only from environment variables: OPENAI_API_KEY for openai, ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN for anthropic (the Bearer credential; the API key wins when both are set)
 - Invalid configuration fails loudly: ConfigurationError names the setting, the received value and the allowed values; the raw pydantic error stays chained for debugging
 - The provider set: openai, anthropic; the browser name set: chromium, firefox, webkit, chrome, msedge
 - A non-empty browser.endpoint must be a valid ws/wss or http/https URL — http/https is a CDP endpoint of the chromium family only

@@ -55,7 +55,7 @@ class AnthropicProvider(LLMProvider):
 
         Args:
             config: project settings; the effective models and the optional
-                base_url endpoint override come from it. The API key is
+                base_url endpoint override come from it. The credentials are
                 read from the environment only and never logged.
         """
         self._config = config
@@ -68,16 +68,25 @@ class AnthropicProvider(LLMProvider):
             The lazily constructed anthropic SDK client.
 
         Raises:
-            LLMUnavailableError: the ANTHROPIC_API_KEY environment variable
-                is missing or empty — all LLM operations are blocked.
+            LLMUnavailableError: both the ANTHROPIC_API_KEY and ANTHROPIC_AUTH_TOKEN
+                environment variables are missing or empty — all LLM operations
+                are blocked.
         """
         if self._client is None:
             api_key = os.environ.get("ANTHROPIC_API_KEY")
+            auth_token = os.environ.get("ANTHROPIC_AUTH_TOKEN")
+            base_url = self._config.base_url or None
 
-            if not api_key:
-                raise LLMUnavailableError("llm unavailable: anthropic: ANTHROPIC_API_KEY is not set")
-
-            self._client = Anthropic(api_key=api_key, base_url=self._config.base_url or None, max_retries=0)
+            # the SDK precedence: the API key shadows the auth token when both are set;
+            # the SDK rejects both credential arguments at once, so exactly one is passed
+            if api_key:
+                self._client = Anthropic(api_key=api_key, base_url=base_url, max_retries=0)
+            elif auth_token:
+                self._client = Anthropic(auth_token=auth_token, base_url=base_url, max_retries=0)
+            else:
+                raise LLMUnavailableError(
+                    "llm unavailable: anthropic: ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is not set"
+                )
         return self._client
 
     def _user_content(self, text: str, screenshot: bytes | None) -> str | list[dict]:

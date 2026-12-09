@@ -35,6 +35,7 @@ class TestPrettyplayRuntime:
     def test_runtime_constructs_without_llm_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("OPENAI_API_KEY", raising=False)
         monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+        monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
 
         with (
             mock.patch("prettyplay.runtime.create_provider") as create_provider_mock,

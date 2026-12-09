@@ -14,9 +14,11 @@ provider = create_provider(config)
 ```
 
 The provider is a project setting: `openai` or `anthropic`; env override
-`PRETTYPLAY_PROVIDER`. API keys come only from environment variables:
-`OPENAI_API_KEY` for openai, `ANTHROPIC_API_KEY` for anthropic — read lazily
-on the first request.
+`PRETTYPLAY_PROVIDER`. Credentials come only from environment variables:
+`OPENAI_API_KEY` for openai; `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`
+(the Bearer credential) for anthropic — the API key wins when both are set,
+exactly one credential reaches the SDK client — read lazily on the first
+request; both missing raises `LLMUnavailableError` before any request is sent.
 
 ## Models
 
