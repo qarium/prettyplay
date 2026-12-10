@@ -1133,68 +1133,68 @@ E501 ignores).
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 7 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/test_generator.py`,
+- [x] **STEP 0 (Declaration)**: declare Task 7 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/test_generator.py`,
       `tests/engine/test_compliance.py`: `_request` (or the provider double's recorded call)
       receives `dynamics=prepared.dynamics` beside `inputs`/`declarations`;
       `check_step_compliance` passes `dynamics` to the provider port (fake port records the
       kwargs) (expected to fail)
-- [ ] **STEP 2 (Implementation)** in `prettyplay/engine/generator.py` and
+- [x] **STEP 2 (Implementation)** in `prettyplay/engine/generator.py` and
       `prettyplay/engine/compliance.py`:
-  - [ ] **REPL cycle (M-R1–M-R3)**: with the fake provider and fake page, drive one
+  - [x] **REPL cycle (M-R1–M-R3)**: with the fake provider and fake page, drive one
         generation through the loop — observe the recorded request text (DYNAMICS block
         present), the INFO inputs line (`otp = <dynamic>`), the `step_inputs` event payload
         (`"<dynamic>"` string); after each edit reload and re-run; migrate verified code
-  - [ ] `_request(...)`: pass `dynamics=prepared.dynamics` to
+  - [x] `_request(...)`: pass `dynamics=prepared.dynamics` to
         `provider.generate_step_code`
-  - [ ] Replace the constructor-built `self._execute_candidate` with
+  - [x] Replace the constructor-built `self._execute_candidate` with
         `_runner(prepared, memory)` — `partial(run_step_code, dynamics=prepared.dynamics or
         None, vars=prepared.inputs or None, memory=memory)` plus the probe bounds when
         configured; delete the constructor partial
-  - [ ] `_timed_settle(code, page, window, prepared, attempt, memory)`: hygiene rendering
+  - [x] `_timed_settle(code, page, window, prepared, attempt, memory)`: hygiene rendering
         then `settle(self._runner(prepared, memory), code, page, window)`; update the three
         call sites (`_generation_loop`, `_healing_loop`, `_funded_regeneration`) to thread
         `memory`
-  - [ ] Hygiene rendering per the verbatim spec above (the inputs line and the
+  - [x] Hygiene rendering per the verbatim spec above (the inputs line and the
         `step_inputs` event; `caplog`-assertable at INFO on the `prettyplay` logger)
-  - [ ] `check_step_compliance`: pass `dynamics=prepared.dynamics` to
+  - [x] `check_step_compliance`: pass `dynamics=prepared.dynamics` to
         `provider.check_instruction_compliance`
-  - [ ] `SYSTEM_PROMPT` mirror: copy the `system_prompt` practice section byte-identically
+  - [x] `SYSTEM_PROMPT` mirror: copy the `system_prompt` practice section byte-identically
         (the three DYNAMICS additions); `COMPLIANCE_PROMPT` mirror: copy the engine
         CODEMANIFEST `compliance_prompt` value byte-identically (the DYNAMICS input line and
         the `DYNAMICS["name"]` read rule)
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/test_generator.py tests/engine/test_compliance.py -v` — contract tests
       pass
-- [ ] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
-  - [ ] `test_inputs_line_renders_dynamic_marker` — Setup: generator with
+- [x] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
+  - [x] `test_inputs_line_renders_dynamic_marker` — Setup: generator with
         `prepared.inputs = {"mode": "fast", "otp": "s3cret"}` (insertion order — mode
         first), `dynamics=[otp]`; `caplog` at INFO on `prettyplay`. Input: `_timed_settle`
         runs. Assertions: the `inputs:` line is exactly `mode = 'fast', otp = <dynamic>`;
         the `step_inputs` event's `inputs` is `{"mode": "fast", "otp": "<dynamic>"}`; the
         string `s3cret` appears in neither record. Sufficiency: observability hygiene — the
         resolved value never appears (review fix 2 pins the order)
-  - [ ] `test_compliance_request_carries_dynamics_block` (engine gate level) — Setup: fake
+  - [x] `test_compliance_request_carries_dynamics_block` (engine gate level) — Setup: fake
         provider; `prepared` with declarations and dynamics. Input:
         `check_step_compliance(config_with_gate, provider, prepared, "action", code, [],
         "reg")`. Assertions: the recorded text block order — INSTRUCTIONS, STEP TYPE+STEP,
         INPUTS, RESULTS, DYNAMICS, PAGE STRUCTURE, CODE. Sufficiency: gate coherence with
         the generation request
-  - [ ] `test_generation_request_carries_dynamics_through_the_generator` — the generator's
+  - [x] `test_generation_request_carries_dynamics_through_the_generator` — the generator's
         `_request` path threads `prepared.dynamics` into the recorded provider call (the
         port-level text was pinned in Task 4; this pins the engine-side threading)
-  - [ ] Regression: the pre-existing generator/compliance/healer tests pass (the loop
+  - [x] Regression: the pre-existing generator/compliance/healer tests pass (the loop
         semantics without dynamics are unchanged; the constructor partial removal keeps the
         probe behavior)
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/ -x` — fix the
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/ -x` — fix the
       implementation until green
-- [ ] **STEP 6 (Contract re-verification)**: the provider unavailability paths, budget
+- [x] **STEP 6 (Contract re-verification)**: the provider unavailability paths, budget
       accounting, compliance-gate re-ask/degrade semantics are untouched; a request without
       dynamics renders byte-identically to the baseline
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/generator.py`,
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/generator.py`,
       `prettyplay/engine/compliance.py` and the touched test files (M-L5 — the mirrors are
       never rewrapped)
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 8: Groups — any-typed trace `vars` and the recovery row dynamics

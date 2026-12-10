@@ -2,6 +2,7 @@
 
 import logging
 import time
+from collections.abc import Callable
 from datetime import date
 from functools import partial
 from typing import NamedTuple
@@ -42,6 +43,8 @@ Input you receive:
 - STEP: the prepared instruction of the step — the plain-text sentence with actual values embedded
 - INPUTS: the call input bindings, one name = value line each — present when the step carries inputs
 - RESULTS: the declared result names — present when the step declares captures; the code must return a dictionary of exactly these names to non-blank strings observed on the page
+- DYNAMICS: the dynamic references of the step — one line per name with its source and the
+  code-access form — present when the step carries dynamic references
 - PREVIOUS STEPS: the sentences of the previous steps of the test, in order
 - PAGE SNAPSHOT: the accessibility snapshot of the current page
 - PAGE STRUCTURE: the structural element registry of the current page, when captured — one line per
@@ -59,6 +62,8 @@ Output exactly one Python code block with one function of the fixed form:
 
 - without RESULTS: def step(page) -> None: ...
 - with RESULTS: def step(page) -> dict[str, str] | None: ... — return the dictionary of exactly the declared names to values actually read from the current page
+- with DYNAMICS: the code defines the module-level `DYNAMICS = {}` dict and reads each dynamic
+  value through `DYNAMICS["name"]` at its point of use
 
 Rules:
 - The function receives exactly one argument: the page — the genuine Playwright sync Page; the whole step runs inside the driver worker thread
@@ -69,6 +74,9 @@ Rules:
 - Work through the standard Playwright sync API: locator factories, actions, waits, expect chains, plain asserts on immediate reads — everything standard is allowed; the SKILL is guidance, never a boundary
 - Assertions: for an assertion sentence end with a check — a waiting expect(...) chain for dynamic content, or an immediate read with a plain Python assert (assert locator.count() > 1)
 - When the request carries a RESULTS block: read every declared value from the current page — never fabricate, never reuse values from HISTORY; return all declared names in one dictionary; every value is a non-blank string; a missing observation fails the step rather than fabricating a value
+- When the request carries a DYNAMICS block, each dynamic value resolves at execution time —
+  read it through `DYNAMICS["name"]` exactly where the step uses it; the STEP sentence marks
+  the position with the `<dynamic:NAME>` placeholder
 - No fixed delays, no sleeps, no wait_for_timeout — locators and expect chains auto-wait
 - The runtime owns the page lifecycle: never call page.close() or context.close()
 - No stateful actions that outlive the step on the page shared by the whole test: page.clock, add_init_script, tracing, HAR, CDP — excluded from generated code; a cached step would poison every later step far from the cause. The one bounded exception: page.route paired with page.unroute inside the same step — mock one request and remove the route before the step ends; a route without its unroute fails the pre-flight check
@@ -137,19 +145,6 @@ class StepGenerator:
         self._cache = cache
         self._budgets = budgets
         self._reporter = reporter
-
-        # the candidate executor: the probe bound of the loops when configured — replayed
-        # cached code never runs through it, the executor's plain run primitive stays.
-        # Every probe restores the page default to the configured browser timeout baseline.
-        self._execute_candidate = (
-            run_step_code
-            if config.probe_timeout == 0
-            else partial(
-                run_step_code,
-                action_timeout_ms=config.probe_timeout * 1000,
-                baseline_timeout_ms=config.browser.timeout * 1000,
-            )
-        )
 
     def generate(  # noqa: PLR0913, PLR0917 — the signature is fixed by the engine contract
         self,
@@ -372,7 +367,7 @@ class StepGenerator:
 
             url_before = _read_url(page)
             try:
-                result = self._timed_settle(code, page, window, prepared, attempt)
+                result = self._timed_settle(code, page, window, prepared, attempt, memory)
             except AssertionError as check_failure:
                 # failed check survived the window — the decision table, never blind retries
                 url_after = _read_url(page)
@@ -528,7 +523,7 @@ class StepGenerator:
 
             url_before = _read_url(page)
             try:
-                result = self._timed_settle(code, page, window, prepared, attempt)
+                result = self._timed_settle(code, page, window, prepared, attempt, memory)
             except AssertionError as check_failure:  # failed checks included — the entry classification guards
                 url_after = _read_url(page)
                 history.append(
@@ -854,7 +849,7 @@ class StepGenerator:
 
         url_before = _read_url(page)
         try:
-            result = self._timed_settle(code, page, window, prepared, attempt)
+            result = self._timed_settle(code, page, window, prepared, attempt, memory)
         except AssertionError as check_failure:
             url_after = _read_url(page)
             history.append(_record(code, format_step_error(check_failure), OUTCOME_FAILED_CHECK, url_before, url_after))
@@ -962,8 +957,44 @@ class StepGenerator:
 
         return _RequestOutcome(code, structure)
 
-    def _timed_settle(
-        self, code: str, page: PageFacade, window: SettleWindow, prepared: PreparedStep, attempt: int
+    def _runner(self, prepared: PreparedStep, memory: StepMemory) -> Callable[[str, PageFacade], dict[str, str] | None]:
+        """Build the per-candidate run closure of ``run_step_code`` carrying the dynamic channel.
+
+        Args:
+            prepared: the render product of the candidate — its dynamics and
+                inputs ride every execution of the closure, so a callable
+                input fires anew and a memory binding reads the latest
+                published capture at each settle re-execution.
+            memory: the test memory — the source the memory bindings resolve
+                through, read as of each execution.
+
+        Returns:
+            The execution closure of the settle window — ``run_step_code``
+            with the dynamic inputs and, when configured, the probe bounds;
+            every probe restores the page default to the configured browser
+            timeout baseline. Rebuilt per candidate; replayed cached code
+            never runs through it, the executor's plain run primitive stays.
+        """
+        keywords: dict[str, object] = {
+            "dynamics": prepared.dynamics or None,
+            "vars": prepared.inputs or None,
+            "memory": memory,
+        }
+
+        if self._config.probe_timeout != 0:
+            keywords["action_timeout_ms"] = self._config.probe_timeout * 1000
+            keywords["baseline_timeout_ms"] = self._config.browser.timeout * 1000
+
+        return partial(run_step_code, **keywords)
+
+    def _timed_settle(  # noqa: PLR0913, PLR0917 — the fixed observability inputs of every candidate execution
+        self,
+        code: str,
+        page: PageFacade,
+        window: SettleWindow,
+        prepared: PreparedStep,
+        attempt: int,
+        memory: StepMemory,
     ) -> dict[str, str] | None:
         """Run the settle window under execution timing — the record brackets the whole window.
 
@@ -971,8 +1002,12 @@ class StepGenerator:
             code: the candidate code to execute.
             page: the live page facade the candidate runs against.
             window: the settle window of the current step execution.
-            prepared: the render product — instruction, declarations, inputs.
+            prepared: the render product — instruction, declarations, inputs;
+                the inputs observability renders a dynamic name as
+                ``name = <dynamic>``, never its resolved value.
             attempt: the 1-based ordinal of the LLM request whose candidate executes.
+            memory: the test memory — the run closure resolves the memory
+                bindings through it at every execution.
 
         Returns:
             The step function's result, as the settle window returns it.
@@ -988,13 +1023,20 @@ class StepGenerator:
                 },
             )
         if prepared.inputs:
+            dynamic_names = {binding.name for binding in prepared.dynamics}
+
             logger.info(
                 "inputs: %s",
-                ", ".join(f"{name} = {value!r}" for name, value in prepared.inputs.items()),
+                ", ".join(
+                    f"{name} = <dynamic>" if name in dynamic_names else f"{name} = {value!r}"
+                    for name, value in prepared.inputs.items()
+                ),
                 extra={
                     "event": "step_inputs",
                     "step_text": prepared.addressing_text,
-                    "inputs": dict(prepared.inputs),
+                    "inputs": {
+                        name: "<dynamic>" if name in dynamic_names else value for name, value in prepared.inputs.items()
+                    },
                 },
             )
         logger.info(
@@ -1012,7 +1054,7 @@ class StepGenerator:
         started = time.monotonic()
 
         try:
-            return settle(self._execute_candidate, code, page, window)
+            return settle(self._runner(prepared, memory), code, page, window)
         finally:
             self._reporter.log_event(
                 "step_execution",
