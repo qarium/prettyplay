@@ -206,7 +206,7 @@ findings = provider.check_instruction_compliance(
     step_type="action",  # action | assertion — the adequacy dimension judges by it
     inputs={"code": "A1"},  # the call-local input bindings of the step; empty — no INPUTS block
     declarations=["title"],  # the reached capture names of the step; empty — no RESULTS block
-    dynamics=[DynamicBinding(name="otp", source="vars")],  # from prettyplay.engine.renderer; empty — no DYNAMICS block
+    dynamics=[DynamicBinding(name="otp", source="vars", shape="callback")],  # from prettyplay.engine.renderer
     code=step_code,
     attempt_history=[r.render() for r in history],  # the verbatim per-step attempt records, when present
     structure=registry_text,  # the element registry the generation request carried; empty — no PAGE STRUCTURE block

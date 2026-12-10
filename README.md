@@ -15,11 +15,6 @@ Requires Python 3.10+.
 
 Full documentation: <https://qarium.github.io/prettyplay/>
 
-A complete pytest project — Allure reporting hooks included — lives in the
-`example/` directory of the repository; it additionally requires
-`allure-pytest` (`pip install allure-pytest`), which the core package does
-not depend on.
-
 ## Quick start
 
 ```python

@@ -40,11 +40,13 @@ Steps address the cache by their rendered sentence — the addressing text:
 
 ```python
 # one template — two renderings against different memory — two steps:
-t.step("Open the item named {{ name }}")   # name = "Book" → addresses as "Open the item named Book"
-t.step("Open the item named {{ name }}")   # name = "Film" → addresses as "Open the item named Film"
+t.step("Open the item named {{ name }}")  # name = "Book" → addresses as "Open the item named Book"
+t.step("Open the item named {{ name }}")  # name = "Film" → addresses as "Open the item named Film"
 
 # one dynamic template — any number of values — one step:
-t.step("enter the code {% dynamic vars.otp %}", vars={"otp": "111"})  # addresses as "enter the code {% dynamic vars.otp %}"
+t.step(
+    "enter the code {% dynamic vars.otp %}", vars={"otp": "111"}
+)  # addresses as "enter the code {% dynamic vars.otp %}"
 t.step("enter the code {% dynamic vars.otp %}", vars={"otp": "222"})  # the same address — replays the cached code
 ```
 

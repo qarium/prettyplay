@@ -50,12 +50,14 @@ step = generator.generate(
 
 Every candidate passes a deterministic check before any browser execution — syntax validity, a module-level
 `def step` function, no runtime `__import__` call, no leaked `page.route` without its `page.unroute`, no
-`expect(...)` assertion trailing the step's own `page.goto`, no unused import and name resolution, no module-level `DYNAMICS` dict the code never reads
+`expect(...)` assertion trailing the step's own `page.goto`, no unused import, the dynamic declaration contract
+and name resolution
 (`check_step_code`, stdlib `ast`; the one-argument form of the step function resolves at execution, never here). A
 candidate that does not compile, has no step function, imports at runtime, leaks a route, self-confirms its own
 navigation, loads a name bound nowhere (a
 missing `import`, a typo) or mismatches the sentence's dynamic declaration (an ignored input, `.get`,
-an undeclared name, a rebinding of `DYNAMICS`) never reaches the page: the
+an undeclared name, a rebinding of `DYNAMICS`, the channel named by a step that declares none)
+never reaches the page: the
 attempt record lands in the history with the violation text (outcome `preflight blocked`, the URL pair equal on
 both sides) and the loop re-requests immediately. The violation consumes the attempt like any candidate failure.
 Name analysis collects store/delete targets, imports, definitions, parameters, exception handler names and

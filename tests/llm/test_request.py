@@ -465,6 +465,29 @@ class TestBuildFieldsTextDynamics:
         ) in text
         assert text.index("STEP:") < text.index("INPUTS:") < text.index("DYNAMICS:") < text.index("PREVIOUS STEPS:")
 
+    def test_a_memory_binding_keeps_a_same_named_static_input(self) -> None:
+        """The generation builder filters call inputs only — a capture reference is no call input."""
+        text = build_fields_text(
+            "",
+            "open <dynamic:item>",
+            "action",
+            [],
+            group_prompt=None,
+            inputs={"item": "Book", "mode": "fast"},
+            declarations=[],
+            dynamics=[DynamicBinding(name="item", source="memory", shape="str")],
+            snapshot="- snap",
+            structure="",
+            page_url=None,
+            skill=SKILL,
+            attempt_history=[],
+            recommendation=None,
+            guidance=None,
+        )
+
+        assert "INPUTS:\nitem = Book\nmode = fast" in text  # the static input stays — a capture is no call input
+        assert '- item — a memory capture (str); read it as DYNAMICS["item"]' in text
+
 
 class TestBuildFieldsTextPageStructure:
     """Logic tests: the PAGE STRUCTURE block placement and omission."""

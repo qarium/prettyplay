@@ -68,11 +68,11 @@ acceptance. The candidate/replay messages, their order and levels are unchanged.
 provider calls or budget draws happen for logging. Never put secrets into step text or inputs.
 
 For a readable console handler, do not append all contextual fields to messages that already
-render their payload. The `EventFormatter` in `example/conftest.py` prints only the existing
-message for `step_results_declared`, `step_inputs`, `step_candidate_code`, `step_cached_code`
-and `step_captured`. Other records retain their contextual suffix, including lifecycle events,
-timings and warnings. Formatting never removes the structured fields from the `LogRecord`;
-other handlers can still use the event identifier and complete context.
+render their payload. A console formatter keyed on the `event` identifier prints only the
+existing message for `step_results_declared`, `step_inputs`, `step_candidate_code`,
+`step_cached_code` and `step_captured`. Other records retain their contextual suffix, including
+lifecycle events, timings and warnings. Formatting never removes the structured fields from
+the `LogRecord`; other handlers can still use the event identifier and complete context.
 
 ## Example
 
