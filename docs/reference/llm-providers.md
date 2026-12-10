@@ -83,6 +83,23 @@ order, identically in both providers. An unset input renders no block.
 Unrecognized classification labels fall back to `incurable` in both
 providers alike.
 
+Dynamics parity: a generation, regeneration or guided request and a
+compliance request may carry the dynamic reference bindings of the step —
+rendered as one `DYNAMICS` block, one line per binding, placed immediately
+after the `RESULTS` section of the `STEP` block, or immediately after
+`INPUTS` when the step declares no results, identically in both providers.
+The line names the reference, its source and the access form: `- otp — a
+call input resolved fresh at every execution; read it as DYNAMICS["otp"]`
+(a memory capture reads `a memory capture`). The `INPUTS` section carries
+the static bindings only — every dynamic name is filtered out of it, and a
+step whose inputs are all dynamic renders no `INPUTS` section at all — while
+the instruction carries the `<dynamic:NAME>` placeholder at each referenced
+position: a resolved value never appears anywhere in the request. A request
+carrying a `DYNAMICS` block asks for code that defines the module-level
+`DYNAMICS = {}` dict and reads it as `DYNAMICS["name"]`. An empty dynamics
+list renders no block and filters nothing — the request is byte-identical to
+the dynamics-free form.
+
 Group framing parity: a generation, regeneration or guided request of a step
 inside a group carries the group framing — a `GROUP PROMPT` block with the
 group prompt verbatim, rendered immediately before the `PREVIOUS STEPS`
@@ -188,6 +205,7 @@ findings = provider.check_instruction_compliance(
     step_type="action",  # action | assertion — the adequacy dimension judges by it
     inputs={"code": "A1"},  # the call-local input bindings of the step; empty — no INPUTS block
     declarations=["title"],  # the reached capture names of the step; empty — no RESULTS block
+    dynamics=[DynamicBinding(name="otp", source="vars")],  # from prettyplay.engine.renderer; empty — no DYNAMICS block
     code=step_code,
     attempt_history=[r.render() for r in history],  # the verbatim per-step attempt records, when present
     structure=registry_text,  # the element registry the generation request carried; empty — no PAGE STRUCTURE block
@@ -196,12 +214,12 @@ findings = provider.check_instruction_compliance(
 
 - full parity between the providers: the user content carries the blocks in
   the fixed order — `INSTRUCTIONS` (when configured), `STEP` (with its
-  `STEP TYPE` line and the optional `INPUTS` and `RESULTS` sections),
-  `ATTEMPT HISTORY` (omitted when the step has no attempt records), the
-  optional `PAGE STRUCTURE` (when the generation request carried the element
-  registry — the runtime-verified selectors the gate checks the candidate's
-  locators against) and `CODE` — built identically by both through one
-  shared builder; no screenshot input on this operation
+  `STEP TYPE` line and the optional `INPUTS`, `RESULTS` and `DYNAMICS`
+  sections), `ATTEMPT HISTORY` (omitted when the step has no attempt records),
+  the optional `PAGE STRUCTURE` (when the generation request carried the
+  element registry — the runtime-verified selectors the gate checks the
+  candidate's locators against) and `CODE` — built identically by both
+  through one shared builder; no screenshot input on this operation
 - the gate model is the effective classification model (`classification_model`
   or `model`)
 - the answer parses strictly: a JSON list of findings, each with

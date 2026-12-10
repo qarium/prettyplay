@@ -1523,24 +1523,49 @@ owner approval for the compatibility guard. The final validation closes the plan
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] `docs/guides/writing-steps.md`: the target example, the tag grammar, the availability
+- [x] `docs/guides/writing-steps.md`: the target example, the tag grammar, the availability
       errors, the any-typed vars, the callable inputs, the cache-address stability
-- [ ] `docs/reference/step-cache.md`: the verbatim tag in the address — one entry per
+      (done: the "Dynamic references — values that resolve at execution" section with the
+      fetch_otp example, the grammar/availability/collision errors, the any-typed mapping-only
+      `vars`, the once-per-execution callable rule and its static-interpolation footgun, the
+      verbatim-tag address stability; the templates/`vars` paragraphs, the parameters bullet,
+      "What you see" hygiene and the Limitations note updated to match)
+- [x] `docs/reference/step-cache.md`: the verbatim tag in the address — one entry per
       template; replay resolves values at execution
-- [ ] `docs/reference/llm-providers.md`: the DYNAMICS block placement, the line form, the
+      (done: the addressing-text bullet and the one-template-one-entry example; the
+      self-contained-code paragraph gains the declared dynamic exception — the module-level
+      `DYNAMICS` dict, fresh values per execution, nothing embedded or expired; the file
+      format names the dict)
+- [x] `docs/reference/llm-providers.md`: the DYNAMICS block placement, the line form, the
       INPUTS static-only filtering, the value hygiene
-- [ ] Compatibility record: write `.goga/history/2026/dynamic-vars/compatibility.md`
+      (done: the dynamics-parity paragraph — placement after RESULTS (after INPUTS when no
+      declarations), the `- otp — a call input resolved fresh at every execution; read it as
+      DYNAMICS["otp"]` line form, the static-only/all-dynamic INPUTS filtering, the
+      never-a-value rule, the empty-list byte-identity; the compliance block order and the
+      example call gain `dynamics`)
+- [x] Compatibility record: write `.goga/history/2026/dynamic-vars/compatibility.md`
       recording the owner approval (2026-12-09) of the any-typed `vars` relaxation — the
       compatibility guard will flag previously rejected calls becoming accepted
-- [ ] Full-suite validation: `/opt/project/bin/python -m pytest tests/ -x` — all green
-- [ ] Lint and format gate: `/opt/project/bin/ruff check prettyplay/` and
+      (done: full checklist report — one breaking dimension, semantic-only, owner-approved;
+      every other checkbox YES)
+- [x] Full-suite validation: `/opt/project/bin/python -m pytest tests/ -x` — all green
+      (done: 1728 passed, 3 skipped — the Task 11 count holds)
+- [x] Lint and format gate: `/opt/project/bin/ruff check prettyplay/` and
       `/opt/project/bin/ruff format --check prettyplay/` (M-L3 scope) — clean
-- [ ] Contract hygiene: `goga lint` (13 cells, 0 errors) and `goga schema` (single new edge,
+      (done: ruff check 0 findings; format --check — all 73 `.py` files clean, the only two
+      flags are the pre-existing Task 1 baseline `.usages` markdown artifacts, untouched per
+      the recorded scope; this task changed no file under `prettyplay/`)
+- [x] Contract hygiene: `goga lint` (13 cells, 0 errors) and `goga schema` (single new edge,
       no cycles)
-- [ ] Facade check: `/opt/project/bin/python -c "from prettyplay.engine.renderer import
+      (done: 13 cells, 0 errors; schema exits clean — the contracts are the read-only files
+      Task 1 verified the edge on; the runtime mirror confirmed: the relative
+      `from ..engine.renderer import DynamicBinding` present in all four llm modules)
+- [x] Facade check: `/opt/project/bin/python -c "from prettyplay.engine.renderer import
       DynamicBinding; from prettyplay.engine import resolve_dynamics; import prettyplay;
       print('facades ok')"`
-- [ ] Final commit (M-G1/M-G2) on `dynamic-vars`
+      (done: prints `facades ok`; the four root re-exports import too)
+- [x] Final commit (M-G1/M-G2) on `dynamic-vars`
+      (done: this commit, created after the green suite and the clean gates in this session)
 
 ---
 
@@ -1566,36 +1591,36 @@ creatable, so the venv lives at `/home/goga/venvs/project` — substitute
 
 ## Completion Criteria
 
-- [ ] Every contract entity is implemented in the correct `location` (`render.py`,
+- [x] Every contract entity is implemented in the correct `location` (`render.py`,
       `execution.py`, `preflight.py`, `generator.py`, `compliance.py`, `outcome.py`,
       `recovery.py`, `steering.py`, `executor.py`, `scenario.py`, `groups.py`,
       `provider.py`, `openai_provider.py`, `anthropic_provider.py`, `_request.py`,
       the two touched `__init__.py` facades)
-- [ ] Every contract entity is accessible from its facade (`DynamicBinding` from
+- [x] Every contract entity is accessible from its facade (`DynamicBinding` from
       `prettyplay.engine.renderer`; `resolve_dynamics` from `prettyplay.engine`)
-- [ ] Properties and methods match the declared API (signatures verified by the contract
+- [x] Properties and methods match the declared API (signatures verified by the contract
       tests of each task)
-- [ ] Descriptions are reflected in behavior (availability ordering, first-reach bindings,
+- [x] Descriptions are reflected in behavior (availability ordering, first-reach bindings,
       create-or-replace DYNAMICS write, static-only INPUTS, block placement, hygiene
       rendering, value independence of the address)
-- [ ] Contract dependencies are met (the single new import edge realized as relative
+- [x] Contract dependencies are met (the single new import edge realized as relative
       Python imports in the four llm modules)
-- [ ] Re-exports are accessible from the facade (the four root re-exports unchanged and
+- [x] Re-exports are accessible from the facade (the four root re-exports unchanged and
       importable)
-- [ ] Every coding task followed the TDD workflow (contract tests → code → verification →
+- [x] Every coding task followed the TDD workflow (contract tests → code → verification →
       logic tests → debugging → re-verification → lint)
-- [ ] Every coding task followed the REPL cycle (M-R1–M-R4) inside its implementation steps
-- [ ] Contract tests and logic tests cover facade, API and behavior within each coding task
-- [ ] Integration tests exist where cross-entity scenarios require them (Task 11)
-- [ ] The 40 planned test scenarios exist (37 from the design's Test Stack Trace + the 2
+- [x] Every coding task followed the REPL cycle (M-R1–M-R4) inside its implementation steps
+- [x] Contract tests and logic tests cover facade, API and behavior within each coding task
+- [x] Integration tests exist where cross-entity scenarios require them (Task 11)
+- [x] The 40 planned test scenarios exist (37 from the design's Test Stack Trace + the 2
       defensive `resolve_dynamics` branch tests + the end-to-end channel integration test)
-- [ ] Byte-identical paths preserved: `run_step_code` without `dynamics`, `render_step`
+- [x] Byte-identical paths preserved: `run_step_code` without `dynamics`, `render_step`
       without dynamic tags, string-only `vars` calls, request text without dynamics
-- [ ] The three prompt mirrors carry the practice additions byte-identically (lockstep)
-- [ ] The three docs pages and the compatibility record are written
-- [ ] No package boundary was expanded; no new cells
-- [ ] `CODEMANIFEST` files were not modified (contract is read-only)
-- [ ] All validation commands pass (tests, ruff check, ruff format --check on changed
+- [x] The three prompt mirrors carry the practice additions byte-identically (lockstep)
+- [x] The three docs pages and the compatibility record are written
+- [x] No package boundary was expanded; no new cells
+- [x] `CODEMANIFEST` files were not modified (contract is read-only)
+- [x] All validation commands pass (tests, ruff check, ruff format --check on changed
       files, `goga lint`, `goga schema`, facade check)
-- [ ] Every local commit passed the M-G2 gate (green tests + clean lint + clean format)
-- [ ] Every Usages entry is mentioned in at least one task
+- [x] Every local commit passed the M-G2 gate (green tests + clean lint + clean format)
+- [x] Every Usages entry is mentioned in at least one task

@@ -28,6 +28,10 @@ Steps address the cache by their rendered sentence — the addressing text:
   memory — different values, different steps, no cross-value replay
 - an active `{% var name %}` capture tag stays in the addressing text
   verbatim — `Read {% var a %}` and `Read {% var x %}` are different steps
+- an active `{% dynamic name %}` reference tag stays verbatim too — and keeps
+  the address value-independent: the referenced value resolves at every
+  execution, never at render, so one template is one cache entry across
+  values (see below)
 - a capture tag inside an inactive branch contributes nothing — it disappears
   with the branch
 - a plain sentence addresses as itself
@@ -36,14 +40,25 @@ Steps address the cache by their rendered sentence — the addressing text:
 # one template — two renderings against different memory — two steps:
 t.step("Open the item named {{ name }}")   # name = "Book" → addresses as "Open the item named Book"
 t.step("Open the item named {{ name }}")   # name = "Film" → addresses as "Open the item named Film"
+
+# one dynamic template — any number of values — one step:
+t.step("enter the code {% dynamic vars.otp %}", vars={"otp": "111"})  # addresses as "enter the code {% dynamic vars.otp %}"
+t.step("enter the code {% dynamic vars.otp %}", vars={"otp": "222"})  # the same address — replays the cached code
 ```
 
 Case and internal whitespace are significant: rendered values are data
 («Sign in» and «sign In» are different buttons). The instruction sent to the
-LLM keeps the tag-stripped render. Generated code is self-contained: the
+LLM keeps the tag-stripped render — a dynamic position carries the
+`<dynamic:NAME>` placeholder there. Generated code is self-contained: the
 values of the rendered sentence are embedded in the code as literals, every
 binding made by the code is used by it — a cached step depends on nothing
-beyond its page argument and carries no dead weight.
+beyond its page argument and carries no dead weight. A dynamic step is the
+one declared exception: its code defines the module-level `DYNAMICS` dict and
+reads `DYNAMICS["name"]` at its points of use, and the runtime writes the
+freshly resolved values into it before every execution — a cached replay
+observes the current value (a callable call input fires again, a capture
+reference reads the latest published capture), so replaying never embeds or
+expires a value.
 
 ### The step scope
 
@@ -133,7 +148,8 @@ Each file carries the metadata fields (the step's addressing text — the
 rendered sentence with actual values — the addressing key — the cache key,
 or the scope for a scoped step — the step type, the creation date), then the
 `# --- step code ---` sentinel line, then the generated step code — top-level
-imports when present, then the fixed-form `def step` function (see
+imports when present, the module-level `DYNAMICS = {}` dict of a dynamic step,
+then the fixed-form `def step` function (see
 [Driver facade](driver-facade.md)), restored verbatim on load. Files carry no library version: an
 upgrade never invalidates them mechanically. The code inside targets the
 standard Playwright sync API, so it keeps replaying across upgrades that
