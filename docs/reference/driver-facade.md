@@ -84,6 +84,11 @@ The contour:
   below); one bounded exception — generated code may pair `page.route` with
   `page.unroute` inside the same step, gated deterministically by the engine's
   pre-flight check
+- A dynamic step additionally defines the module-level `DYNAMICS = {}` dict
+  and reads each runtime value as `DYNAMICS["name"]` at its point of use; the
+  runtime writes freshly resolved values into the dict before every execution
+  — defining it without reading it fails the pre-flight check (see
+  [Step cache](step-cache.md))
 - No provider constructs, no direct driver imports
 
 ## Dialogs

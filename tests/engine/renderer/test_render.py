@@ -265,7 +265,7 @@ class TestDynamicReferencesLogic:
         assert "'item'" in str(excinfo.value)
         assert "published capture" in str(excinfo.value)
 
-    @pytest.mark.parametrize("text", ["{% dynamic vars.otp.extra %}", '{% dynamic "otp" %}'])
+    @pytest.mark.parametrize("text", ["{% dynamic vars.otp.extra %}", "{% dynamic vars.123 %}", '{% dynamic "otp" %}'])
     def test_dynamic_tag_grammar_rejects_non_identifier(self, text: str) -> None:
         with pytest.raises(PrettyplayError, match="the dynamic reference tag expects one Jinja identifier"):
             render_step(text, "action", StepMemory(), {"otp": "111"})
@@ -316,6 +316,39 @@ class TestDynamicReferencesLogic:
         assert prepared.instruction.count("<dynamic:item>") == 2
         assert prepared.instruction == "open <dynamic:item> named <dynamic:item>"
         assert prepared.addressing_text == "open <dynamic:item> named {% dynamic item %}"
+
+    def test_dynamic_dotted_reference_tolerates_whitespace_around_the_dot(self) -> None:
+        """``{% dynamic vars . otp %}`` — the spaced form Jinja's parser accepts — renders, not restore-fails."""
+        prepared = render_step("fill {% dynamic vars . otp %} now", "action", StepMemory(), {"otp": "1"})
+
+        assert prepared.instruction == "fill <dynamic:otp> now"
+        assert prepared.addressing_text == "fill {% dynamic vars . otp %} now"  # the span stays verbatim
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+
+    def test_dynamic_reference_in_loop_body_dedups_the_binding_and_repeats_the_placeholder(self) -> None:
+        prepared = render_step(
+            "{% for i in [1, 2] %}[{% dynamic vars.otp %}]{% endfor %}", "action", StepMemory(), {"otp": 1}
+        )
+
+        assert prepared.instruction == "[<dynamic:otp>][<dynamic:otp>]"  # one placeholder per reached occurrence
+        assert prepared.addressing_text == "[{% dynamic vars.otp %}][{% dynamic vars.otp %}]"  # the tag span twice
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]  # one binding, not two
+
+    def test_dynamic_tag_with_whitespace_control_keeps_its_span(self) -> None:
+        prepared = render_step("A {%- dynamic vars.otp -%} B", "action", StepMemory(), {"otp": 1})
+
+        assert prepared.instruction == "A<dynamic:otp>B"  # the control characters still strip the output spaces
+        assert prepared.addressing_text == "A{%- dynamic vars.otp -%}B"  # the address keeps the verbatim tag
+
+    def test_dynamic_marker_collision_with_data_fails_loudly(self) -> None:
+        memory = StepMemory()
+        memory.publish({"name": "\ue000dynamic 0 0000000000000000\ue001"})
+
+        with (
+            mock.patch.object(render_module.secrets, "token_hex", return_value="0000000000000000"),
+            pytest.raises(PrettyplayError, match="marker appeared 2 times"),
+        ):
+            render_step("Say {{ name }} and {% dynamic vars.otp %}", "action", memory, {"otp": "1"})
 
 
 class TestRenderStepLogic:

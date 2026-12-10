@@ -81,4 +81,6 @@ and [Step cache](reference/step-cache.md).
 
 !!! warning
     Step sentences land in the repository cache, the logs and the LLM requests:
-    never put secrets or personal data into a step.
+    never put secrets or personal data into a step. Values read through
+    `{% dynamic %}` are the sanctioned exception — they resolve at execution
+    and land nowhere.

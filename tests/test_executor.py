@@ -31,6 +31,7 @@ CACHED_CODE = "def step(page) -> None:\n    page.goto('https://example.com')\n"
 BROKEN_CODE = "def step(page) -> None:\n    page.get_by_role('button', name='Войти').click()\n"
 CAPTURING_CODE = 'def step(page):\n    return {"name": "Dune"}\n'
 BLANK_CODE = 'def step(page):\n    return {"name": ""}\n'
+DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["otp"])\n'
 TEMPLATE_STEP = "Read {{ kind }} into {% var name %}"
 READY_STEP = "Read novel into {% var name %}"  # the same sentence rendered — the value embedded, the capture tag kept
 
@@ -1553,6 +1554,27 @@ class TestStepExecutorRenderAndMemory:
         assert record.sentence == "Check {{ vars.code }}"  # the re-render source
         assert record.instruction == "Check A1"  # the rendered unit the diagnosis quotes
         assert record.vars == {"code": "A1"}  # the recorded re-render input
+        assert record.outcome == "passed"
+
+    def test_group_trace_records_callable_vars_verbatim_through_the_replay(self, tmp_path: Path) -> None:
+        """The real replay path keeps an any-typed var by identity — the callable fires once, never for the record."""
+        fired: list[int] = []
+
+        def otp() -> str:
+            fired.append(1)
+            return "111"
+
+        fixture = ExecutorFixture(tmp_path, RecordingGenerator(), RecordingHealer())
+        seed_cached_step(fixture, "Fill {% dynamic vars.otp %}", DYNAMICS_CODE, vars={"otp": otp})
+        group = FakeGroup(prompt="the flow")
+        page = FakePage()
+
+        fixture.executor.execute("Fill {% dynamic vars.otp %}", "action", page, group=group, vars={"otp": otp})
+
+        record = group.traces[0]
+        assert record.vars["otp"] is otp  # by identity — never invoked or stringified for the record
+        assert fired == [1]  # fired for the one replay execution only — not for the trace write
+        assert ("goto", "https://example.com/otp-111") in page.calls  # the code read the freshly resolved value
         assert record.outcome == "passed"
 
 

@@ -60,11 +60,15 @@ Local commands answer without the LLM:
 
 Every other line is guidance: one regeneration request carrying the step
 type, the prepared instruction — the render product with the current values
-and the capture declarations (`INPUTS`/`RESULTS` blocks) — the packaged
+embedded, dynamic positions marked as `<dynamic:NAME>` placeholders, and the
+capture declarations (`INPUTS` with the static bindings only, `RESULTS` and
+`DYNAMICS` blocks) — the packaged
 Playwright skill, a `USER GUIDANCE` block, the fresh page URL
 and the grown shared attempt history (see
 [LLM providers](llm-providers.md#parity)) — the raw template sentence never
-reaches a request; the original failure stays
+reaches a request; a dynamic reference resolves its current value inside
+every turn execution, and the resolved value never reaches the request,
+which names the reference in its `DYNAMICS` block; the original failure stays
 anchored as record 0 of the history. A group step's dialog carries the group
 prompt as its framing — every guided request renders the `GROUP PROMPT`
 block and the marked scenario entries exactly like the engine's own requests

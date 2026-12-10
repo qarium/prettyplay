@@ -44,11 +44,14 @@ Every lifecycle, generation and healing event (`on_step_started`,
 `on_step_passed`, `on_step_failed`, `on_step_verdict`, `on_step_finished`,
 `on_generation_started`, `on_healing_started`, `on_healed`) carries the
 ready layer in `step_text` — the rendered sentence with current values
-embedded and the capture tags kept verbatim
-(`Save the title into {% var title %}`): the same text the cache identity
+embedded and the capture tags — and `{% dynamic … %}` reference tags — kept
+verbatim (`Save the title into {% var title %}`, `Fill {% dynamic vars.otp %}`):
+the same text the cache identity
 addresses by, destination markers included. The LLM request STEP block
-alone carries the instruction with the capture tags stripped — its RESULTS
-block declares the destinations. A step whose template never rendered (an
+alone carries the instruction with the capture tags stripped and the dynamic
+positions marked as `<dynamic:NAME>` placeholders — its RESULTS
+block declares the destinations, its DYNAMICS block the runtime references.
+A step whose template never rendered (an
 authoring error) carries the authored template — the only layer that
 exists. The `on_step_failed` error can also contain the rendered
 instruction.
@@ -156,7 +159,9 @@ integrators display it verbatim.
 !!! warning
     Never log secrets, credentials, tokens or sensitive personal data. Step
     sentences, call-local `vars` and captured page values can appear in LLM
-    prompts, logs, errors and hooks.
+    prompts, logs, errors and hooks. Values read through `{% dynamic %}` are
+    the exception — they resolve at execution and render as `<dynamic>` in
+    records and payloads, never as their value.
 
 ## Rules
 

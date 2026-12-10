@@ -142,7 +142,10 @@ class VarExtension(Extension):
 #: Jinja validates names.
 _TAG_BEGIN = re.compile(r"\{[{%#][-+~]?")
 _VAR_TAG = re.compile(r"\{%[-+~]?\s*var\s+([^\s%}]+)\s*[-+~]?%\}")
-_DYNAMIC_TAG = re.compile(r"\{%[-+~]?\s*dynamic\s+([^\s%}]+)\s*[-+~]?%\}")
+#: The dotted ``vars.name`` body tolerates whitespace around the dot — Jinja's
+#: lexer tokenizes ``name``/``dot``/``name`` regardless of spacing, so the scan
+#: must agree or the span queue desyncs from what the parser reaches.
+_DYNAMIC_TAG = re.compile(r"\{%[-+~]?\s*dynamic\s+([^\s%}.]+(?:\s*\.\s*[^\s%}.]+)?)\s*[-+~]?%\}")
 _BLOCK_END = re.compile(r"[-+~]?%\}")
 _VARIABLE_END = re.compile(r"[-+~]?\}\}")
 _RAW_BLOCK_END = re.compile(r"\s*[-+~]?%\}")
@@ -565,10 +568,16 @@ def _restore_dynamic_sources(
     for marker, (name, span) in markers.items():
         occurrences = output.count(marker)
 
-        if occurrences != 1 or not span:
+        if occurrences != 1:
             raise PrettyplayError(
                 f"the step render could not restore a dynamic reference source: "
                 f"its marker appeared {occurrences} times in the output"
+            )
+
+        if not span:
+            raise PrettyplayError(
+                "the step render could not restore a dynamic reference source: "
+                "its tag span was not recovered by the source scan"
             )
 
         instruction = instruction.replace(marker, f"<dynamic:{name}>")

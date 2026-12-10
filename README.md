@@ -116,11 +116,24 @@ crossing with a loud error instead of a deadlock.
 
 Steps can capture page text for later steps. For example, call
 `play.step("Read the item name into {% var name %}")`, then
-`play.expect("The page shows {{ name }}")`. Call-local string values use a
-separate namespace: `play.step("Open {{ vars.code }}", vars={"code": "A1"})`.
+`play.expect("The page shows {{ name }}")`. Call-local values use a
+separate namespace: `play.step("Open {{ vars.code }}", vars={"code": "A1"})`
+— values of any type pass through; the call validates only that `vars` is a
+mapping.
 Captures must be nonblank strings read from the page, live for this test only,
 and cannot be declared in `expect`. See
 [Writing steps](docs/guides/writing-steps.md#templates-and-step-memory).
+
+A value that must stay out of every request, log and cache address — a
+one-time code, a live total — is marked as a dynamic reference instead of
+interpolated: `{% dynamic vars.otp %}` (a call input) or
+`{% dynamic item %}` (a captured value). The position renders as
+`<dynamic:NAME>` in the prepared instruction, the value resolves at every
+execution of the step's code (a callable input fires once per execution) and
+the runtime hands it to the code as `DYNAMICS["otp"]`. One template is one
+cache entry across values — the address keeps the tag verbatim and never the
+value. See
+[Dynamic references](docs/guides/writing-steps.md#dynamic-references-values-that-resolve-at-execution).
 
 - **cache hit** — the cached code runs; no LLM is contacted
 - **cache miss** — the step code is generated (a candidate that must actually
@@ -183,7 +196,7 @@ failure, the step never stays green on retries alone), `delay` is a
 quiet pause in seconds before the step's code runs
 (`t.expect("the total updates", delay=1.5)` — the declared seconds pass
 first, then the step's `on_step_started` event fires, then the code), `vars`
-is the namespace of call-local string inputs
+is the namespace of call-local inputs — values of any type pass through
 (`t.step("Open {{ vars.code }}", vars={"code": "A1"})`), and `_scope` sets
 the shared cache namespace of the step (see [Step scopes](#step-scopes)).
 Invalid values fail loudly at the call, before any page or LLM involvement.
@@ -561,4 +574,7 @@ silently generating.
 
 Step sentences, group prompts, call-local `vars` values and captured values can
 land in LLM prompts, diagnostic output and logs. Do not use them for secrets or
-sensitive personal data.
+sensitive personal data. Values read through `{% dynamic %}` are the sanctioned
+exception — they resolve at execution and land in no request, log, event or
+cache address (see
+[Dynamic references](docs/guides/writing-steps.md#dynamic-references-values-that-resolve-at-execution)).

@@ -30,6 +30,7 @@ from prettyplay.reporting import StepHooks, StepReporter
 from prettyplay.skills import load_skill
 
 WORKING_CODE = "def step(page) -> None:\n    page.goto('https://example.com')\n"
+DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["otp"])\n'
 BROKEN_CODE = "def step(page) -> None:\n    page.get_by_role('button', name='Войти').click()\n"
 
 #: a candidate whose execution fails with a RuntimeError raised by the step itself
@@ -1788,6 +1789,44 @@ class TestStepGeneratorLogic:
         assert fixture.budgets.try_generation(identity) is False  # exactly one generation attempt spent
         assert fixture.budgets.try_healing(identity) is True  # the healing pool untouched
 
+    def test_settle_retries_resolve_the_dynamic_value_anew_per_execution(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Every settle re-execution of one candidate re-resolves the callable — the failing runs see old values."""
+        provider = StubProvider([DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider, limits=(1, 2))
+        identity = StepIdentity(
+            cache_key="login-flow", step_type="action", normalized_text="fill {% dynamic vars.otp %}"
+        )
+        page = FlakyPlaywrightPage(failures=2)
+        values: list[str] = []
+
+        def otp() -> str:
+            values.append(f"v{len(values)}")
+            return values[-1]
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            step = fixture.generator.generate(
+                identity,
+                PreparedStep(
+                    addressing_text="fill {% dynamic vars.otp %}",
+                    instruction="fill <dynamic:otp>",
+                    inputs={"otp": otp},
+                    dynamics=[DynamicBinding(name="otp", source="vars")],
+                ),
+                "action",
+                [],
+                None,
+                page,
+                [],
+                SettleWindow(10.0, 0),
+                StepMemory(),
+            )
+
+        assert step.code == DYNAMICS_CODE
+        assert values == ["v0", "v1", "v2"]  # one resolution per execution — two failed, one green
+        assert ("goto", "https://example.com/otp-v2") in page.calls  # the green execution read its own fresh value
+
     def test_generate_first_refusal_without_candidate(self, tmp_path: Path) -> None:
         provider = StubProvider([], verdict=ROT_VERDICT)
         fixture = GeneratorFixture(tmp_path, provider, limits=(1, 2))
@@ -2613,6 +2652,40 @@ class TestStepGeneratorProbeTimeout:
         )
 
         assert page.calls == [("structure_registry",), ("aria_snapshot",), ("goto", "https://example.com")]
+
+    def test_dynamic_candidate_runs_under_the_probe_bound_and_resolves_its_value(self, tmp_path: Path) -> None:
+        """The run closure carries the probe keywords and the dynamic channel together — neither drops the other."""
+        provider = StubProvider([DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider, probe_timeout=8)
+        page = FakePage()
+
+        def otp() -> str:
+            return "111"
+
+        identity = StepIdentity(
+            cache_key="login-flow", step_type="action", normalized_text="fill {% dynamic vars.otp %}"
+        )
+
+        fixture.generator.generate(
+            identity,
+            PreparedStep(
+                addressing_text="fill {% dynamic vars.otp %}",
+                instruction="fill <dynamic:otp>",
+                inputs={"otp": otp},
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+            ),
+            "action",
+            [],
+            None,
+            page,
+            [],
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert ("set_default_timeout", 8000.0) in page.calls  # the probe bound set before the step call
+        assert ("set_default_timeout", 30_000.0) in page.calls  # the configured baseline restored
+        assert ("goto", "https://example.com/otp-111") in page.calls  # the execution resolved the callable
 
 
 class TestStepGeneratorComplianceGate:

@@ -137,4 +137,6 @@ see [Hooks and logging](hooks.md).
 !!! warning
     Group prompts, rendered step instructions, call-local `vars` values and
     captured page values can land in LLM requests and diagnostic logs. Do not
-    use them for secrets or sensitive personal data.
+    use them for secrets or sensitive personal data. Values read through
+    `{% dynamic %}` are the sanctioned exception — they resolve at execution
+    and land nowhere.

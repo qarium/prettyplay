@@ -10,7 +10,7 @@ owner approval below.
 ### API Compatibility
 | Question | Answer | Evidence |
 |----------|--------|----------|
-| Function signature unchanged for existing callers? | YES | Every widened parameter keeps its name, kind and default: `render_step(text, step_type, memory, vars=None)`, `run_step_code(code, page, *, action_timeout_ms=None, baseline_timeout_ms=30000, dynamics=None, vars=None, memory=None)`, `generate_step_code`/`check_instruction_compliance` gain `dynamics` after `declarations` (both providers, keyword-only — existing positional/keyword calls unchanged), `step`/`expect`/`execute` keep `vars: dict[str, object] | None = None` |
+| Function signature unchanged for existing callers? | **NO** | `render_step(text, step_type, memory, vars=None)`, `run_step_code(code, page, *, action_timeout_ms=None, baseline_timeout_ms=30000, dynamics=None, vars=None, memory=None)`, `step`/`expect`/`execute` keep `vars: dict[str, object] | None = None` — unchanged, names, kinds and defaults preserved. But `generate_step_code`/`check_instruction_compliance` gain `dynamics: list[DynamicBinding]` after `declarations` in both providers as a **required positional-or-keyword parameter (no default)** — the port contract mandated by the plan's Task 4: an existing keyword-only caller that never passes `dynamics` still works only because every in-repo call site was updated to pass it, while a positional caller that passed `snapshot`/`code` in that slot now binds it to `dynamics`, and a downstream `LLMProvider` subclass overriding either method with the old signature raises `TypeError` on the first engine call |
 | Return type unchanged? | YES | `render_step` still returns `PreparedStep` (one new field `dynamics`, default `[]`); `run_step_code`/`resolve_dynamics` return dicts; provider methods return the same shapes; `GroupStepOutcome.render()` keeps its exact three-line form |
 | Default parameter values preserved? | YES | All new parameters default to `None`/empty; a dynamics-free call renders, requests, executes and addresses byte-identically to the pre-change behavior (pinned by `test_no_dynamics_end_to_end_is_byte_identical` and the byte-identical regression checks of Tasks 3–10) |
 
@@ -34,14 +34,26 @@ owner approval below.
 |----------|--------|----------|
 | Existing tests pass without modification? | YES | Full suite green after the change (1728 passed, 3 skipped); only shape-pinning assertions that pinned the OLD four-field `PreparedStep`, the string-only annotations and the old mirror texts were updated in their tasks — never deleted |
 | Usage recipes remain valid? | YES | Every string-only `vars` recipe, capture-tag sentence and static interpolation behaves exactly as documented; the docs pages gained the dynamic-reference sections |
-| Downstream consumers unaffected? | YES | Committed caches replay unchanged (the address of a dynamics-free step is byte-identical); a dynamic template addresses value-independently, so existing cache entries never collide with the new grammar |
+| Downstream consumers unaffected? | YES* | Committed caches replay unchanged (the address of a dynamics-free step is byte-identical); a dynamic template addresses value-independently, so existing cache entries never collide with the new grammar. *Exception: downstream `LLMProvider` subclasses overriding the two widened port methods — see the API row above |
 
 ## Verdict
 
-**BREAKING (owner-approved)** — Semantic Compatibility / «Same arguments
-produce same behavior» fails in exactly one direction: previously rejected
-`vars` values (non-string mapping values) become accepted. Every other
-checkbox is YES.
+**BREAKING (owner-approved)** — two dimensions fail:
+
+1. Semantic Compatibility / «Same arguments produce same behavior»:
+   previously rejected `vars` values (non-string mapping values) become
+   accepted — the owner-approved relaxation below.
+2. API Compatibility / «Function signature unchanged for existing callers?»:
+   the provider port methods `generate_step_code`/`check_instruction_compliance`
+   gain the required positional-or-keyword `dynamics` parameter (no default) —
+   the port contract of the plan's Task 4. This breaks downstream
+   `LLMProvider` subclasses that override either method with the old
+   signature (`TypeError: unexpected keyword argument 'dynamics'` on the
+   first engine call) and any positional caller into the shifted slot. No
+   default was introduced because the parameter is part of the reviewed port
+   contract; subclasses must add the parameter to stay conformant.
+
+Every other checkbox is YES.
 
 ## Owner Approval
 
@@ -56,7 +68,9 @@ explicitly relaxed by this decision.
 
 ## Breaking Change Details
 
-One breaking dimension: the facade validation ring loosens. Calls the old
+Two breaking dimensions.
+
+First, the facade validation ring loosens. Calls the old
 `_validate_vars` rejected at the call — `vars={"otp": fetch_otp, "n": 7}` —
 now pass through verbatim and reach the renderer, the executor and the
 DYNAMICS channel. This is the intended capability (runtime value resolution
@@ -66,3 +80,15 @@ The compatibility guard flags exactly this class of change — a previously
 rejected call becoming accepted — when auditing downstream suites that relied
 on the rejection (e.g. tests asserting the old `PrettyplayError`); such tests
 pin the old shape and must be updated, not the contract.
+
+Second, the LLM port widens: both provider implementations of
+`generate_step_code` and `check_instruction_compliance` declare
+`dynamics: list[DynamicBinding]` right after `declarations` — a required
+positional-or-keyword parameter with no default, exactly as the plan's
+Task 4 contract fixes it. In-repo callers all pass it by keyword, so the
+library itself is consistent, but a downstream `LLMProvider` subclass that
+overrides either method with the pre-change signature breaks on the first
+generation or compliance call, and a positional caller that previously
+passed `snapshot` (generate) or `code` (compliance) in that slot now binds
+the value to `dynamics`. The migration is mechanical: add the parameter to
+the override and forward it.
