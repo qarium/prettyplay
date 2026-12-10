@@ -1401,61 +1401,61 @@ widenings + docstring rewrites in `scenario.py` and `groups.py`.
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 10 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/test_scenario.py`, `tests/test_executor.py`: the
+- [x] **STEP 0 (Declaration)**: declare Task 10 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/test_scenario.py`, `tests/test_executor.py`: the
       `step`/`expect` signatures (facade and group) and `execute` declare
       `vars: dict[str, object] | None` (inspect); a non-mapping `vars` raises
       `PrettyplayError` naming the parameter, the received value and the allowed form
       (expected to fail)
-- [ ] **STEP 2 (Implementation)**:
-  - [ ] **REPL cycle (M-R1–M-R3)**: with the recording-executor double, call
+- [x] **STEP 2 (Implementation)**:
+  - [x] **REPL cycle (M-R1–M-R3)**: with the recording-executor double, call
         `web.step("fill the code {% dynamic vars.otp %}", vars={"otp": sentinel, "n": 7})` —
         observe the executor receiving the mapping untouched; call with `vars=["not", "a",
         "mapping"]` — the loud error; reload after each edit; migrate
-  - [ ] `prettyplay/groups.py` `_validate_vars`: keep only the mapping check with the
+  - [x] `prettyplay/groups.py` `_validate_vars`: keep only the mapping check with the
         widened message (the per-value string check is deleted); widen the `step`/`expect`
         signatures and docstrings
-  - [ ] `prettyplay/scenario.py`: widen `step`/`expect` `vars` annotations + docstrings
+  - [x] `prettyplay/scenario.py`: widen `step`/`expect` `vars` annotations + docstrings
         (the dynamic-parameters paragraph of the contract)
-  - [ ] `prettyplay/executor.py`: widen `execute`'s `vars` annotation + docstring; the
+  - [x] `prettyplay/executor.py`: widen `execute`'s `vars` annotation + docstring; the
         replay hit builds `partial(run_step_code, dynamics=prepared.dynamics or None,
         vars=prepared.inputs or None, memory=self._memory)` for the settle call
         (`functools.partial` import); the render and identity steps unchanged (Task 3 made
         them dynamic-aware)
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/test_scenario.py tests/test_executor.py -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
-  - [ ] `test_facade_accepts_any_typed_vars` — Setup: `PrettyPlay` double with a recording
+- [x] **STEP 4 (Logic tests)** — the design's scenarios, verbatim:
+  - [x] `test_facade_accepts_any_typed_vars` — Setup: `PrettyPlay` double with a recording
         executor; a call-local sentinel callable. Input:
         `web.step("fill the code {% dynamic vars.otp %}", vars={"otp": sentinel, "n": 7})`.
         Assertions: the executor saw `vars["otp"] is sentinel` and `vars["n"] == 7`; no
         raise. Sufficiency: the owner-approved relaxation — previously rejected calls now
         pass through verbatim (the callable never invoked by the facade)
-  - [ ] `test_non_mapping_vars_fails_loudly` — Setup: facade double. Input:
+  - [x] `test_non_mapping_vars_fails_loudly` — Setup: facade double. Input:
         `web.step("x {{ vars.a }}", vars=["not", "a", "mapping"])`. Assertions:
         `PrettyplayError` naming the parameter, the received value and the allowed form; the
         executor is never reached. Sufficiency: the surviving validation ring of the
         relaxation
-  - [ ] `test_strict_mode_availability_precedes_the_strict_miss` — Setup: strict executor
+  - [x] `test_strict_mode_availability_precedes_the_strict_miss` — Setup: strict executor
         with an empty cache; the unavailable dynamic sentence. Input: `execute(...)`.
         Assertions: `PrettyplayError` (not `IncurableStepError`); the strict-miss reason
         never fires. Sufficiency: the ordering guarantee of the root contract (authoring
         errors first)
-  - [ ] `test_replay_closure_carries_dynamics` — Setup: executor with real cache holding a
+  - [x] `test_replay_closure_carries_dynamics` — Setup: executor with real cache holding a
         step whose code reads `DYNAMICS["otp"]`; `vars={"otp": "111"}`; the sentence carries
         `{% dynamic vars.otp %}`. Input: `executor.execute(...)` twice with different otp
         values. Assertions: both replays succeed with their own value; no provider call;
         the executor's `step_inputs`-family records never contain `"111"` (see the hygiene
         test of Task 7). Sufficiency: the executor-side threading of the channel into
         cached replay
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/test_scenario.py
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/test_scenario.py
       tests/test_executor.py tests/test_groups_integration.py -x` then the full suite — fix
       until green; string-only `vars` calls behave identically (regression)
-- [ ] **STEP 6 (Contract re-verification)**: the facade `__all__` and re-exports unchanged;
+- [x] **STEP 6 (Contract re-verification)**: the facade `__all__` and re-exports unchanged;
       the traceback-folding guarantee and the scope rings untouched
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/scenario.py`, `prettyplay/groups.py`,
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/scenario.py`, `prettyplay/groups.py`,
       `prettyplay/executor.py` and the touched test files
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 11: Integration tests — the dynamic channel end to end

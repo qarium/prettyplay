@@ -615,6 +615,8 @@ class TestStepExecutorContract:
         assert defaults["delay"] is None  # no quiet start pause
         assert defaults["vars"] is None  # no call-local inputs rendered into the step
         assert defaults["scope"] is None  # unscoped — None and the empty string address alike
+        vars_parameter = parameters[6]
+        assert vars_parameter.annotation == "dict[str, object] | None"  # vars — values of any type
 
     def test_execute_accepts_scope_the_cache_double_records_the_scoped_identity(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1309,6 +1311,29 @@ class TestStepExecutorStrictMode:
         ]
         assert not events_named(fixture.recorder, "on_step_verdict")  # no verdict for a crashed classification
 
+    def test_strict_mode_availability_precedes_the_strict_miss(self, tmp_path: Path) -> None:
+        """An unavailable dynamic reference is the authoring error — the strict miss never fires."""
+        generator = RecordingGenerator()
+        fixture = strict_fixture(tmp_path, generator, RecordingHealer(), ScriptedProvider())
+
+        with pytest.raises(PrettyplayError) as excinfo:
+            fixture.executor.execute("enter {% dynamic vars.otp %}", "action", FakePage())
+
+        assert "vars.otp" in str(excinfo.value)  # the loud availability error names the reference
+        assert not isinstance(excinfo.value, IncurableStepError)  # not the strict-miss terminal kind
+        assert "strict mode" not in str(excinfo.value)  # the strict-miss reason never fires
+        assert generator.calls == []  # the render error precedes every engine path
+        assert fixture.provider.generation_calls == 0
+        assert fixture.provider.classification_calls == 0
+        failed = events_named(fixture.recorder, "on_step_failed")
+        assert failed == [
+            {
+                "step_text": "enter {% dynamic vars.otp %}",  # the authored template — no ready layer exists
+                "step_type": "action",
+                "error": str(excinfo.value),
+            }
+        ]
+
 
 class TestStepExecutorRenderAndMemory:
     """Logic tests: the render point, replay publication and the memory ownership."""
@@ -1326,6 +1351,35 @@ class TestStepExecutorRenderAndMemory:
 
         assert fixture.executor._memory.snapshot() == {"name": "B"}
         assert [record.instruction for record in fixture.executor._scenario] == ["Read A into ", "Read B into "]
+
+    def test_replay_closure_carries_dynamics(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+        """A cached dynamic step replays per value: the closure resolves the current inputs at every execution."""
+        generator = RecordingGenerator()
+        fixture = ExecutorFixture(tmp_path, generator, RecordingHealer())
+        sentence = "open the otp page {% dynamic vars.otp %}"
+        code = (
+            'DYNAMICS = {}\n\ndef step(page) -> None:\n    page.goto("https://example.com/?otp=" + DYNAMICS["otp"])\n'
+        )
+        seed_cached_step(fixture, sentence, code=code, vars={"otp": "111"})  # one entry — the tag stays verbatim
+
+        first_page, second_page = FakePage(), FakePage()
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            fixture.executor.execute(sentence, "action", first_page, vars={"otp": "111"})
+            fixture.executor.execute(sentence, "action", second_page, vars={"otp": "222"})
+
+        assert first_page.calls == [("goto", "https://example.com/?otp=111")]  # replay one — its own value
+        assert second_page.calls == [("goto", "https://example.com/?otp=222")]  # replay two — the fresh value
+        assert generator.calls == []  # both replays run the cached code — no provider call
+        assert fixture.provider.generation_calls == 0
+        assert fixture.provider.classification_calls == 0
+        assert fixture.executor._memory.snapshot() == {}  # the declaration-free step publishes nothing
+        for record in caplog.records:  # hygiene: the resolved value never reaches a log record
+            assert "111" not in record.getMessage()
+            assert "222" not in record.getMessage()
+        for _event, payload in fixture.recorder.events:  # …and never an event payload
+            assert "111" not in str(payload)
+            assert "222" not in str(payload)
 
     def test_invalid_non_strict_replay_heals_before_publishing(self, tmp_path: Path) -> None:
         healer = RecordingHealer()
