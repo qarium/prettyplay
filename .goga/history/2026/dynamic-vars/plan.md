@@ -1230,48 +1230,48 @@ verifies the surfacing rule and pins the behavior with tests.
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 8 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/groups/test_outcome.py`: the
+- [x] **STEP 0 (Declaration)**: declare Task 8 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/groups/test_outcome.py`: the
       `GroupStepOutcome` field annotation of `vars` is `dict[str, object]` (inspect
       `model_fields`); update any existing `vars` typing assertion that pins the old
       string-only shape (expected to fail)
-- [ ] **STEP 2 (Implementation)**:
-  - [ ] **REPL cycle (M-R1–M-R3)**: construct a `GroupStepOutcome` with
+- [x] **STEP 2 (Implementation)**:
+  - [x] **REPL cycle (M-R1–M-R3)**: construct a `GroupStepOutcome` with
         `vars={"otp": sentinel_callable}`; render it (`render()`) — no `otp` text in the
         output; reload after the edit; migrate
-  - [ ] `prettyplay/engine/groups/outcome.py`: widen `vars` to `dict[str, object]` (docstring
+  - [x] `prettyplay/engine/groups/outcome.py`: widen `vars` to `dict[str, object]` (docstring
         update; `render()` untouched — vars never render)
-  - [ ] Verify `recovery.py` row step: the re-render call passes `trace.vars` (already
+  - [x] Verify `recovery.py` row step: the re-render call passes `trace.vars` (already
         present); the availability error propagates as that step's loud failure (no swallow
         anywhere in the row loop); `regenerate` receives the fresh `prepared` (dynamics ride
         it after Task 7) — adjust only if the verification shows a gap
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/groups/ -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** in `tests/engine/groups/test_recovery.py` /
+- [x] **STEP 4 (Logic tests)** in `tests/engine/groups/test_recovery.py` /
       `test_outcome.py` — the design's scenarios, verbatim:
-  - [ ] `test_row_regeneration_carries_dynamics` — Setup: recovery with a fake generator
+  - [x] `test_row_regeneration_carries_dynamics` — Setup: recovery with a fake generator
         recording `prepared`; a trace whose sentence carries `{% dynamic item %}` and memory
         holding `item`. Input: a recoverable diagnosis reaches the row step. Assertions: the
         recorded `prepared.dynamics` equals the fresh render's bindings; the fresh identity
         derives from the fresh addressing text. Sufficiency: the group recovery threads the
         dynamic channel exactly as generation does
-  - [ ] `test_group_trace_records_any_typed_vars_verbatim` — Setup: a group step with
+  - [x] `test_group_trace_records_any_typed_vars_verbatim` — Setup: a group step with
         `vars={"otp": sentinel_callable}` executed (fake engine). Assertions:
         `trace.vars["otp"] is sentinel_callable`; `trace.render()` output contains no `otp`
         text. Sufficiency: trace widening without request leakage
-  - [ ] `test_row_re_render_unpublished_capture_fails_as_that_steps_failure` — Setup:
+  - [x] `test_row_re_render_unpublished_capture_fails_as_that_steps_failure` — Setup:
         recovery row where an earlier step's sentence references a memory capture that the
         current memory no longer guarantees (fresh memory without the name). Assertions:
         `PrettyplayError` naming the reference — raised as that step's own failure, never
         silently skipped, never a group-level swallow. Sufficiency: the loud row-
         availability rule
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/groups/ -x`
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/groups/ -x`
       then the full suite — fix until green
-- [ ] **STEP 6 (Contract re-verification)**: the row scope/addressing rules, cycle bounds
+- [x] **STEP 6 (Contract re-verification)**: the row scope/addressing rules, cycle bounds
       and verdict mapping are untouched; `render()` keeps its exact three-line form
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/groups/` and
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/groups/` and
       `tests/engine/groups/`
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 9: Steering — the dialog threads the dynamic channel
