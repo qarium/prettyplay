@@ -791,7 +791,7 @@ class TestGroupRecoveryRowReRender:
         assert len(generator.calls) == 1  # the row is the dynamic step alone
         recorded = generator.calls[0]["prepared"]
         assert isinstance(recorded, PreparedStep)
-        assert recorded.dynamics == [DynamicBinding(name="item", source="memory")]  # the fresh render's bindings
+        assert recorded.dynamics == [DynamicBinding(name="item", source="memory", shape="str")]  # fresh
         regenerate_identity = generator.calls[0]["identity"]
         assert isinstance(regenerate_identity, StepIdentity)
         # the fresh identity derives from the fresh addressing text — the tag verbatim, never the value

@@ -412,7 +412,7 @@ class TestStepGeneratorContract:
         assert "step_text" not in request  # the raw-sentence slot is gone from the port
 
     def test_generate_request_carries_the_prepared_dynamics(self, tmp_path: Path) -> None:
-        provider = StubProvider([WORKING_CODE])
+        provider = StubProvider([DYNAMICS_CODE])  # the candidate reads the declared input — the gate demands it
         fixture = GeneratorFixture(tmp_path, provider)
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
@@ -588,7 +588,7 @@ class TestStepGeneratorStructure:
 
     def test_generation_request_carries_dynamics_through_the_generator(self, tmp_path: Path) -> None:
         """The engine-side threading: the render product's dynamics ride the recorded provider call."""
-        provider = StubProvider([WORKING_CODE])
+        provider = StubProvider([DYNAMICS_CODE])  # the candidate reads the declared input — the gate demands it
         fixture = GeneratorFixture(tmp_path, provider)
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
@@ -2104,6 +2104,40 @@ class TestStepGeneratorAttemptHistory:
 
 class TestStepGeneratorPreflight:
     """Logic tests: the deterministic pre-flight gate of every candidate-execution site."""
+
+    def test_generate_blocks_a_candidate_that_ignores_a_declared_dynamic_input(self, tmp_path: Path) -> None:
+        provider = StubProvider([WORKING_CODE, DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        history: list[StepAttempt] = []
+
+        step = fixture.generator.generate(
+            StepIdentity(
+                cache_key="login-flow",
+                step_type="action",
+                normalized_text=normalize_step_text("enter {% dynamic vars.otp %}"),
+            ),
+            PreparedStep(
+                addressing_text="enter {% dynamic vars.otp %}",
+                instruction="enter <dynamic:otp>",
+                inputs={"otp": "111"},
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+            ),
+            "action",
+            [],
+            None,
+            FakePage(),
+            history,
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert step.code == DYNAMICS_CODE
+        assert history[0].outcome == OUTCOME_PREFLIGHT_BLOCKED
+        assert history[0].error == (
+            "preflight violation: the dynamic input 'otp' is never read — read it as DYNAMICS[\"otp\"]"
+        )
+        assert provider.calls[1]["attempt_history"] == [history[0].render()]  # the retry carries the violation
+        assert len(provider.compliance_calls) == 1  # only the reading candidate reached the gate
 
     def test_generate_blocks_a_syntax_error_candidate_without_execution(self, tmp_path: Path) -> None:
         provider = StubProvider([SYNTAX_BROKEN_CODE, WORKING_CODE])

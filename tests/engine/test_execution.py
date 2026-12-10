@@ -10,7 +10,7 @@ import pytest
 from playwright.sync_api import Error
 from prettyplay.driver import PageFacade
 from prettyplay.driver.page import _DialogRouter
-from prettyplay.engine import resolve_dynamics, run_step_code
+from prettyplay.engine import format_step_error, resolve_dynamics, run_step_code
 from prettyplay.engine.renderer import DynamicBinding, StepMemory
 from prettyplay.failures import PrettyplayError
 
@@ -354,13 +354,13 @@ class TestRunStepCodeDynamics:
 
         assert result == {"t": "float"}  # no stringification on the dynamic channel
 
-    def test_callable_exception_propagates_as_is(self) -> None:
+    def test_callable_failure_names_its_input_and_chains_the_cause(self) -> None:
         handle = RecordingHandle()
 
         def boom() -> str:
-            raise RuntimeError("boom")
+            raise RuntimeError("mailbox unreachable")
 
-        with pytest.raises(RuntimeError, match="boom"):
+        with pytest.raises(PrettyplayError) as excinfo:
             run_step_code(
                 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n',
                 handle,
@@ -368,7 +368,21 @@ class TestRunStepCodeDynamics:
                 vars={"otp": boom},
             )
 
+        assert str(excinfo.value) == "the dynamic input 'otp' failed to resolve: mailbox unreachable"
+
+        assert isinstance(excinfo.value.__cause__, RuntimeError)  # the original stays the cause
         assert handle.calls == []  # the resolution failure happens before the step call — no run unit at all
+
+    def test_a_resolved_callable_failure_is_formatted_with_the_input_name(self) -> None:
+        def boom() -> str:
+            raise RuntimeError("mailbox unreachable")
+
+        with pytest.raises(PrettyplayError) as excinfo:
+            resolve_dynamics([DynamicBinding(name="otp", source="vars")], {"otp": boom}, StepMemory())
+
+        assert format_step_error(excinfo.value) == (
+            "PrettyplayError: the dynamic input 'otp' failed to resolve: mailbox unreachable"
+        )
 
     def test_dynamics_dict_created_when_code_defines_none(self) -> None:
         code = 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n'

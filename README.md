@@ -124,9 +124,9 @@ Captures must be nonblank strings read from the page, live for this test only,
 and cannot be declared in `expect`. See
 [Writing steps](docs/guides/writing-steps.md#templates-and-step-memory).
 
-A value that must stay out of every request, log and cache address — a
-one-time code, a live total — is marked as a dynamic reference instead of
-interpolated: `{% dynamic vars.otp %}` (a call input) or
+A value that must stay out of the sentence, the request blocks and the
+cache address — a one-time code, a live total — is marked as a dynamic
+reference instead of interpolated: `{% dynamic vars.otp %}` (a call input) or
 `{% dynamic item %}` (a captured value). The position renders as
 `<dynamic:NAME>` in the prepared instruction, the value resolves at every
 execution of the step's code (a callable input fires once per execution) and
@@ -574,7 +574,8 @@ silently generating.
 
 Step sentences, group prompts, call-local `vars` values and captured values can
 land in LLM prompts, diagnostic output and logs. Do not use them for secrets or
-sensitive personal data. Values read through `{% dynamic %}` are the sanctioned
-exception — they resolve at execution and land in no request, log, event or
-cache address (see
+sensitive personal data — values read through `{% dynamic %}` included: they
+stay out of the sentence, the cache address and the request blocks, but a
+failed comparison quotes the value in its error text, which reaches the
+attempt history and the logs (see
 [Dynamic references](docs/guides/writing-steps.md#dynamic-references-values-that-resolve-at-execution)).

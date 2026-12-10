@@ -67,8 +67,8 @@ Playwright skill, a `USER GUIDANCE` block, the fresh page URL
 and the grown shared attempt history (see
 [LLM providers](llm-providers.md#parity)) — the raw template sentence never
 reaches a request; a dynamic reference resolves its current value inside
-every turn execution, and the resolved value never reaches the request,
-which names the reference in its `DYNAMICS` block; the original failure stays
+every turn execution, and the request builders never render the resolved
+value, which the request names in its `DYNAMICS` block; the original failure stays
 anchored as record 0 of the history. A group step's dialog carries the group
 prompt as its framing — every guided request renders the `GROUP PROMPT`
 block and the marked scenario entries exactly like the engine's own requests

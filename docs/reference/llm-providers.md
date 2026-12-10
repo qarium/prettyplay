@@ -88,13 +88,14 @@ compliance request may carry the dynamic reference bindings of the step —
 rendered as one `DYNAMICS` block, one line per binding, placed immediately
 after the `RESULTS` section of the `STEP` block, or immediately after
 `INPUTS` when the step declares no results, identically in both providers.
-The line names the reference, its source and the access form: `- otp — a
-call input resolved fresh at every execution; read it as DYNAMICS["otp"]`
-(a memory capture reads `a memory capture`). The `INPUTS` section carries
-the static bindings only — every dynamic name is filtered out of it, and a
-step whose inputs are all dynamic renders no `INPUTS` section at all — while
-the instruction carries the `<dynamic:NAME>` placeholder at each referenced
-position: a resolved value never appears anywhere in the request. A request
+The line names the reference, its source, the shape of the value and the
+access form: `- otp — a call input resolved fresh at every execution
+(callback); read it as DYNAMICS["otp"]` (a memory capture reads `a memory
+capture (str)`). The `INPUTS` section carries the static bindings only —
+every dynamic call input is filtered out of it, and a step whose inputs are
+all dynamic renders no `INPUTS` section at all — while the instruction
+carries the `<dynamic:NAME>` placeholder at each referenced position: the
+request never renders a resolved value. A request
 carrying a `DYNAMICS` block asks for code that defines the module-level
 `DYNAMICS = {}` dict and reads it as `DYNAMICS["name"]`. An empty dynamics
 list renders no block and filters nothing — the request is byte-identical to

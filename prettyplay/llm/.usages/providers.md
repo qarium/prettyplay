@@ -57,10 +57,12 @@ Input-bindings and result-declarations parity: a non-empty inputs mapping render
 Dynamics parity: a generation or compliance request with a non-empty dynamics list renders it as
 its own DYNAMICS block immediately after the RESULTS block (after the INPUTS block when no
 results are declared) — one line per binding: the name, the source (a call input resolved fresh
-at every execution, or a memory capture) and the code-access form DYNAMICS["name"]. The INPUTS
-block renders the static bindings only — every dynamic name is excluded from it and lives in the
-DYNAMICS block alone; the stringified value form of a static binding stays as it was. Resolved
-dynamic values never enter any request. A parity requirement, not a capability difference.
+at every execution, or a memory capture), the shape of the value in parentheses and the code-access
+form DYNAMICS["name"]. The INPUTS
+block renders the static bindings only — every dynamic call input is excluded from it and lives in the
+DYNAMICS block alone (a memory-source binding excludes nothing: a same-named static input keeps its
+line); the stringified value form of a static binding stays as it was. The builders never render a
+resolved dynamic value. A parity requirement, not a capability difference.
 
 Compliance parity: the gate request uses the same prepared instruction, INPUTS and RESULTS representation in both providers. The reviewer sees the exact result contract next to the STEP line before ATTEMPT HISTORY, the optional PAGE STRUCTURE block of the registry the generation request carried and CODE; it never sees the raw template sentence.
 

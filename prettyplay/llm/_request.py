@@ -532,7 +532,7 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
             the PREVIOUS STEPS block.
         inputs: the call-local input bindings of the step; non-empty —
             rendered as the INPUTS block immediately after the STEP line,
-            one ``name = value`` line per binding; a dynamic name renders
+            one ``name = value`` line per binding; a dynamic call input renders
             in the DYNAMICS block alone, never here; empty — no block.
         declarations: the declared result names of the step; non-empty —
             rendered as the RESULTS block immediately after the INPUTS
@@ -543,10 +543,10 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
         dynamics: the dynamic bindings of the step, in first-reach order;
             non-empty — rendered as the DYNAMICS block immediately after
             the RESULTS block (after the INPUTS block when no
-            declarations), one line per binding naming the source phrase
+            declarations), one line per binding naming the source phrase, the value shape
             and the ``DYNAMICS["name"]`` access form; the INPUTS block
-            carries the static bindings only and no resolved value ever
-            reaches the request; empty — no block, the request
+            carries the static bindings only — the builders never render a
+            resolved value; empty — no block, the request
             byte-identical to the dynamics-free form.
         snapshot: the accessibility snapshot of the current page.
         structure: the rendered structural element registry of the current
@@ -733,7 +733,7 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
             immediately before the STEP line, inside the STEP block.
         inputs: the call-local input bindings of the step; non-empty —
             rendered as the INPUTS block immediately after the STEP block,
-            one ``name = value`` line per binding; a dynamic name renders
+            one ``name = value`` line per binding; a dynamic call input renders
             in the DYNAMICS block alone, never here; empty — no block.
         declarations: the reached capture names of the step; non-empty —
             rendered as the RESULTS block immediately after the INPUTS
@@ -743,9 +743,9 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
             non-empty — rendered as the DYNAMICS block immediately after
             the RESULTS block (after the INPUTS block when no declarations)
             and before the ATTEMPT HISTORY block, one line per binding
-            naming the source phrase and the ``DYNAMICS["name"]`` access
-            form; the INPUTS block carries the static bindings only and no
-            resolved value ever reaches the request; empty — no block, the
+            naming the source phrase, the value shape and the ``DYNAMICS["name"]`` access
+            form; the INPUTS block carries the static bindings only — the
+            builders never render a resolved value; empty — no block, the
             request byte-identical to the dynamics-free form.
         attempt_history: the rendered per-step attempt records — the ground
             truth of what was already tried; non-empty — rendered as a
@@ -892,8 +892,12 @@ def _format_inputs(inputs: dict[str, object]) -> str:
 
 
 def _static_inputs(inputs: dict[str, object], dynamics: list[DynamicBinding]) -> dict[str, object]:
-    """Filter the INPUTS bindings down to the static names — a dynamic name renders in DYNAMICS alone."""
-    dynamic_names = {binding.name for binding in dynamics}
+    """Filter the INPUTS bindings down to the static names — a dynamic call input renders in DYNAMICS alone.
+
+    A memory-source binding shares nothing with the inputs namespace: a call input of
+    the same name stays a static binding and keeps its INPUTS line.
+    """
+    dynamic_names = {binding.name for binding in dynamics if binding.source == "vars"}
 
     return {name: value for name, value in inputs.items() if name not in dynamic_names}
 
@@ -906,13 +910,24 @@ _DYNAMIC_SOURCE_PHRASES = {
 
 
 def _format_dynamics(dynamics: list[DynamicBinding]) -> str:
-    """Render the DYNAMICS block — one name, source phrase and access form line per binding."""
+    """Render the DYNAMICS block — one name, source phrase, value shape and access form line per binding.
+
+    The shape is metadata — a type name, the key names of a dict, or ``callback``;
+    no value ever renders.
+    """
     lines = "\n".join(
-        f'- {binding.name} — {_DYNAMIC_SOURCE_PHRASES[binding.source]}; read it as DYNAMICS["{binding.name}"]'
+        f'- {binding.name} — {_dynamic_description(binding)}; read it as DYNAMICS["{binding.name}"]'
         for binding in dynamics
     )
 
     return f"DYNAMICS:\n{lines}"
+
+
+def _dynamic_description(binding: DynamicBinding) -> str:
+    """Describe one dynamic reference — its source phrase and, when known, the shape of its value."""
+    phrase = _DYNAMIC_SOURCE_PHRASES[binding.source]
+
+    return f"{phrase} ({binding.shape})" if binding.shape else phrase
 
 
 def _format_results(declarations: list[str]) -> str:

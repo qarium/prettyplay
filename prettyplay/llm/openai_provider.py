@@ -132,7 +132,7 @@ class OpenAIProvider(LLMProvider):
             inputs: the call-local input bindings of the step; non-empty —
                 rendered as the INPUTS block immediately after the STEP
                 line, one ``name = value`` line per binding, identically to
-                the anthropic implementation; a dynamic name renders in the
+                the anthropic implementation; a dynamic call input renders in the
                 DYNAMICS block alone, never here; empty — no block.
             declarations: the declared result names of the step; non-empty —
                 rendered as the RESULTS block immediately after the INPUTS
@@ -145,10 +145,10 @@ class OpenAIProvider(LLMProvider):
                 order; non-empty — rendered as the DYNAMICS block
                 immediately after the RESULTS block (after the INPUTS block
                 when no declarations), one line per binding naming the
-                source phrase and the ``DYNAMICS["name"]`` access form,
+                source phrase, the value shape and the ``DYNAMICS["name"]`` access form,
                 identically to the anthropic implementation; the INPUTS
-                block carries the static bindings only and no resolved
-                value ever reaches the request; empty — no block, the
+                block carries the static bindings only — the builders never
+                render a resolved value; empty — no block, the
                 request byte-identical to the dynamics-free form.
             snapshot: the accessibility snapshot of the current page.
             structure: the rendered structural element registry of the
@@ -419,7 +419,7 @@ class OpenAIProvider(LLMProvider):
             inputs: the call-local input bindings of the step; non-empty —
                 rendered as the INPUTS block immediately after the STEP
                 block, one ``name = value`` line per binding, identically to
-                the anthropic implementation; a dynamic name renders in the
+                the anthropic implementation; a dynamic call input renders in the
                 DYNAMICS block alone, never here; empty — no block.
             declarations: the reached capture names of the step; non-empty —
                 rendered as the RESULTS block immediately after the INPUTS
@@ -434,8 +434,8 @@ class OpenAIProvider(LLMProvider):
                 one line per binding naming the source phrase and the
                 ``DYNAMICS["name"]`` access form, identically to the
                 anthropic implementation; the INPUTS block carries the
-                static bindings only and no resolved value ever reaches the
-                request; empty — no block, the request byte-identical to
+                static bindings only — the builders never render a resolved
+                value; empty — no block, the request byte-identical to
                 the dynamics-free form.
             code: the successfully executed candidate code.
             attempt_history: the rendered per-step attempt records — the

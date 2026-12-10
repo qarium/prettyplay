@@ -107,7 +107,7 @@ Annotations: |
       - A rejected, failed or gate-blocked turn always enters the shared history before the guidance prompt reopens — and never publishes
       - No generation or healing budget is consumed; no polling applies
       - The dialog never outlives the failure: every exit path either heals or returns None
-      - A resolved dynamic value never appears in the dialog, a log record or a request — the DYNAMICS block carries names, sources and access forms only
+      - The dialog never renders a resolved dynamic value on its own — the DYNAMICS block carries names, sources, value shapes and access forms; a failed turn's error text may quote a compared value as diagnostic
 
       Constraints:
       - Never persist the guidance into the cache file

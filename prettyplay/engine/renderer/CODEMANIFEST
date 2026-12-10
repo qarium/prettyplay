@@ -19,12 +19,12 @@ Annotations: |
   The memory belongs to one test execution: it survives navigation, never crosses tests, and publishes only validated captures after full acceptance.
   Substituted values are data, never templates: a captured string containing `{{ x }}` stays literal; automatic HTML escaping is off; both texts are plain text.
   The tag machinery is one family: one extension set owns both tag kinds — the `{% var %}` capture declaration and the `{% dynamic %}` runtime reference. A dynamic reference is a read, never a capture: the value never enters either text of the render; availability is a render-time check naming the reference and its source; the instruction carries a delimited value-independent placeholder at the tag position while the addressing text keeps the tag source verbatim — the cache address never depends on the value.
-  Call inputs (vars) accept values of any type: static interpolation stringifies through Jinja as it always did; a dynamic reference hands the value to the execution-time channel as-is — an int stays an int, a callable is never invoked here. Memory captures remain strings.
+  Call inputs (vars) accept values of any type: static interpolation stringifies through Jinja as it always did; a dynamic reference hands the value to the execution-time channel as-is — an int stays an int, a callable is never invoked here. Memory captures remain strings. Every binding carries the shape of its value as observed at render — a type name, dict with its string key names (the first twelve), list, None or callback — the metadata the requests carry in the value's place; a shape never holds a value.
   The prepared instruction is the single text every LLM request and every raised failure carries for a step; the addressing text — the second text of the same render — is the addressing artifact the caller builds the cache identity from and the ready layer every event and log record names the step by: values embedded, capture tags kept.
 
 ---
 
-"DynamicBinding(name: str, source: str)":
+"DynamicBinding(name: str, source: str, shape: str)":
   location: render.py
   annotations: |
     One dynamic reference reached during one render — the unit the render product carries,
@@ -33,6 +33,9 @@ Annotations: |
     `name`: the referenced name — a call input name when `source` is vars, a memory capture
     name when `source` is memory.
     `source`: one of the closed set vars, memory — the namespace the name resolves against.
+    `shape`: the shape of the referenced value as observed at render — a type name, dict with
+    its string key names, list, None or callback; metadata the requests carry instead of the
+    value, never a value itself.
 
     Requirements:
     - pydantic v2, kw_only, empty defaults (see `conventions`)
@@ -42,6 +45,8 @@ Annotations: |
       The referenced name.
     "source -> str": |
       The namespace label: vars or memory.
+    "shape -> str": |
+      The shape of the referenced value — a type name, never a value.
 
 "PreparedStep(instruction: str, addressing_text: str, inputs: dict[str, object], declarations: list[str], dynamics: list[DynamicBinding])":
   location: render.py
@@ -75,6 +80,9 @@ Annotations: |
       a name reached through both sources is an authoring error; empty — no runtime reads.
     "has_declarations -> bool": |
       Whether the step declared any result captures.
+    "dynamic_names -> list[str]": |
+      The declared dynamic inputs of the step, in first-reach order — the declaration the
+      pre-flight gate checks the step code against; empty — the step declares none.
 
 "render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, object] | None) -> prepared: PreparedStep":
   location: render.py

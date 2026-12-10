@@ -357,7 +357,7 @@ class StepGenerator:
             )
             code = outcome.code
 
-            violation = check_step_code(code)
+            violation = check_step_code(code, dynamic_names=prepared.dynamic_names)
 
             if violation is not None:  # never executed — the URL pair is equal on both sides
                 url = _read_url(page)
@@ -513,7 +513,7 @@ class StepGenerator:
             )
             code = outcome.code
 
-            violation = check_step_code(code)
+            violation = check_step_code(code, dynamic_names=prepared.dynamic_names)
 
             if violation is not None:  # never executed — the URL pair is equal on both sides
                 url = _read_url(page)
@@ -840,7 +840,7 @@ class StepGenerator:
         outcome = self._request(prepared, step_type, previous_steps, None, page, history, recommendation)
         code = outcome.code
 
-        violation = check_step_code(code)
+        violation = check_step_code(code, dynamic_names=prepared.dynamic_names)
 
         if violation is not None:  # a candidate failure, never a check — mirrors the compliance block
             url = _read_url(page)
@@ -1023,7 +1023,8 @@ class StepGenerator:
                 },
             )
         if prepared.inputs:
-            dynamic_names = {binding.name for binding in prepared.dynamics}
+            # a memory binding shares nothing with the inputs — only a dynamic call input hides its value
+            dynamic_names = {binding.name for binding in prepared.dynamics if binding.source == "vars"}
 
             logger.info(
                 "inputs: %s",

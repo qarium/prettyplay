@@ -52,7 +52,8 @@ def resolve_dynamics(
     Raises:
         PrettyplayError: A binding names a value absent from its source — the
             defensive direct-caller branch; the executor paths check
-            availability at render time.
+            availability at render time. A callable that raised — the failure
+            names the input and chains the original exception as its cause.
     """
     values: dict[str, object] = {}
     inputs = {} if vars is None else vars
@@ -64,7 +65,12 @@ def resolve_dynamics(
                 raise PrettyplayError(f"the dynamic reference 'vars.{binding.name}' is not a call input of this step")
 
             value = inputs[binding.name]
-            values[binding.name] = value() if callable(value) else value
+
+            try:
+                values[binding.name] = value() if callable(value) else value
+            except Exception as error:
+                # the input is named — the failure reaches the history, the classification and the engineer
+                raise PrettyplayError(f"the dynamic input '{binding.name}' failed to resolve: {error}") from error
 
             continue
 
@@ -125,9 +131,10 @@ def run_step_code(  # noqa: PLR0913 — the signature is fixed by the engine cel
         declaration-free step; plain data only.
 
     Raises:
-        Exception: whatever the step code or a dynamic callable raises
-        propagates as-is — never swallowed, translated or retried here; the
-        engine classifies it.
+        Exception: whatever the step code raises propagates as-is — never
+            swallowed, translated or retried here; the engine classifies it.
+            A dynamic callable that raised arrives as a ``PrettyplayError``
+            naming its input, the original exception chained as the cause.
     """
     namespace: dict[str, object] = {}  # self-contained code: the page argument and the allowed imports only
 

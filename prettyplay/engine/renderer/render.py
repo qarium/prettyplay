@@ -27,12 +27,47 @@ class DynamicBinding(BaseModel):
             memory capture name for the ``memory`` source.
         source: The namespace label of the reference — one of the closed set
             ``vars`` | ``memory``.
+        shape: The shape of the referenced value as observed at render — a type
+            name, ``dict`` with its string key names, ``list``, ``None`` or
+            ``callback``; metadata the requests carry instead of the value.
     """
 
     model_config = ConfigDict(kw_only=True, frozen=True)
 
     name: str = ""
     source: str = ""
+    shape: str = ""
+
+
+#: The cap of key names one dict shape lists — a wider mapping stays ``dict`` without names.
+_SHAPE_KEY_CAP = 12
+
+
+def _value_shape(value: object) -> str:
+    """Describe the shape of one dynamic value for the requests — a type, never the value.
+
+    Args:
+        value: The referenced value of the render snapshot — the call input or
+            the published capture.
+
+    Returns:
+        ``callback`` for a callable (its result exists only at execution);
+        ``dict`` plus its string key names for a mapping, the first keys up to
+        the cap; ``list`` for a list or a tuple; ``None`` for None; the type
+        name of any other value.
+    """
+    if callable(value):
+        return "callback"
+    if value is None:
+        return "None"
+    if isinstance(value, dict):
+        keys = [key for key in value if isinstance(key, str)][:_SHAPE_KEY_CAP]
+
+        return f"dict: {', '.join(keys)}" if keys else "dict"
+    if isinstance(value, (list, tuple)):
+        return "list"
+
+    return type(value).__name__
 
 
 class PreparedStep(BaseModel):
@@ -66,6 +101,17 @@ class PreparedStep(BaseModel):
             Whether at least one capture tag was reached during rendering.
         """
         return bool(self.declarations)
+
+    @property
+    def dynamic_names(self) -> list[str]:
+        """List the dynamic inputs the step sentence declares, in first-reach order.
+
+        Returns:
+            The referenced names of the reached dynamic tags — the declaration
+            the pre-flight gate checks the step code against; empty — the step
+            declares none.
+        """
+        return [binding.name for binding in self.dynamics]
 
 
 class VarExtension(Extension):
@@ -499,8 +545,10 @@ class _MarkedDynamicExtension(Extension):
             )
 
         if recorded is None:
+            value = self.vars_inputs[name] if source == "vars" else self.memory_snapshot[name]
+
             self.sources[name] = source
-            self.bindings.append(DynamicBinding(name=name, source=source))
+            self.bindings.append(DynamicBinding(name=name, source=source, shape=_value_shape(value)))
 
         marker = _new_marker("dynamic", len(self.markers))
         self.markers[marker] = (name, span)

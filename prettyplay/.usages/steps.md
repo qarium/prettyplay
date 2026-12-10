@@ -95,11 +95,13 @@ t.expect("The page contains {{ name }} and {{ vars.expected }}", vars={"expected
 ```python
 def test_checkout(web):
     web.step("read the first item name into {% var item %}")
-    web.step("open the item named {% dynamic item %}")          # memory dynamic: tag in address, latest capture at run
-    web.step("enter the one-time code {% dynamic vars.otp %}",
-             vars={"otp": fetch_fresh_otp})                     # callable: re-resolved on every execution/retry
-    web.expect("the total shows {% dynamic vars.total %}",
-               vars={"total": 199.95})                          # non-string constant reaches code as float
+    web.step("open the item named {% dynamic item %}")  # memory dynamic: tag in address, latest capture at run
+    web.step(
+        "enter the one-time code {% dynamic vars.otp %}", vars={"otp": fetch_fresh_otp}
+    )  # callable: re-resolved on every execution/retry
+    web.expect(
+        "the total shows {% dynamic vars.total %}", vars={"total": 199.95}
+    )  # non-string constant reaches code as float
 ```
 
 - `{% dynamic X %}` reads the value at execution time instead of the sentence carrying it at
@@ -112,8 +114,12 @@ def test_checkout(web):
   a dynamic value reaches the step code as-is — an int stays an int, a float stays a float
 - A callable input is invoked once per execution — retries inside the settle window and healed
   re-runs each observe a fresh value; a memory dynamic reads the latest published capture
-- Dynamic values never enter LLM requests, logs or failure messages — requests carry the
-  DYNAMICS block with names and access forms only
+- The runtime never writes a dynamic value into a request block or a log record — the
+  `inputs:` line and the `step_inputs` event render it as `name = <dynamic>`; requests carry
+  the DYNAMICS block with names, sources, value shapes and access forms
+- The pre-flight gate holds the generated code to the declaration: each declared input must be
+  read as `DYNAMICS["name"]` and nothing else passes. A failed comparison may still quote the
+  value in the page library's error text, which rides the attempt history and the failure log
 
 ## Literal Jinja in existing sentences
 

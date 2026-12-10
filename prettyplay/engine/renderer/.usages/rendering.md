@@ -53,13 +53,14 @@ prepared.addressing_text  # "For the item named Book, read its tags into {% var 
 prepared = render_step(
     text="open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}",
     step_type="action",
-    memory=memory,           # item published by an earlier accepted step
-    vars={"otp": fetch_otp}, # a callable: resolved at every execution, never here
+    memory=memory,  # item published by an earlier accepted step
+    vars={"otp": fetch_otp},  # a callable: resolved at every execution, never here
 )
-prepared.instruction       # "open the item named <dynamic:item> and enter the code <dynamic:otp>"
-prepared.addressing_text   # "open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}"
-prepared.dynamics          # [DynamicBinding(name="item", source="memory"),
-                           #  DynamicBinding(name="otp", source="vars")]
+prepared.instruction  # "open the item named <dynamic:item> and enter the code <dynamic:otp>"
+prepared.addressing_text  # "open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}"
+prepared.dynamics  # [DynamicBinding(name="item", source="memory", shape="str"),
+#  DynamicBinding(name="otp", source="vars", shape="callback")]
+prepared.dynamic_names  # ["item", "otp"] — the declaration the pre-flight gate checks the code against
 ```
 
 - The value never enters either text: the address never depends on it — one template, one
@@ -72,7 +73,10 @@ prepared.dynamics          # [DynamicBinding(name="item", source="memory"),
 - `vars` values may be of any type; a callable is never called by the renderer — the executor
   resolves it at every execution and writes the value into the `DYNAMICS` dict of the step code
 - The bindings list is the render-time contract: engines render it as the request DYNAMICS
-  block (names, sources, access forms — never values) and the executor resolves it per execution
+  block (names, sources, value shapes, access forms — never values) and the executor resolves
+  it per execution
+- Every binding carries the shape of its value as seen at render — a type name, `dict` with
+  its string key names, `list`, `None` or `callback` — metadata, never a value
 
 ## Authoring errors
 

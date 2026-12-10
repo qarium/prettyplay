@@ -235,7 +235,7 @@ def test_one_cache_entry_across_different_values(tmp_path: Path) -> None:
 
     request = provider.generation_requests[0]
     assert request["instruction"] == "enter <dynamic:otp>"  # the value never entered the request
-    assert request["dynamics"] == [DynamicBinding(name="otp", source="vars")]
+    assert request["dynamics"] == [DynamicBinding(name="otp", source="vars", shape="str")]
 
     # the cache directory holds exactly one step file — the tag-verbatim address is value-independent
     assert len([path for path in tmp_path.iterdir() if path.is_file()]) == 1
@@ -285,8 +285,8 @@ def test_dynamic_channel_end_to_end(tmp_path: Path, caplog) -> None:
     assert len(provider.generation_requests) == 2
     assert provider.classification_requests == []
     assert provider.generation_requests[1]["dynamics"] == [
-        DynamicBinding(name="name", source="memory"),
-        DynamicBinding(name="otp", source="vars"),
+        DynamicBinding(name="name", source="memory", shape="str"),
+        DynamicBinding(name="otp", source="vars", shape="callback"),
     ]
 
     # the callable fired exactly once per execution; every stage observed the current value

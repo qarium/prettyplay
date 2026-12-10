@@ -720,8 +720,8 @@ class TestDynamicsRequestHygiene:
                     inputs={"otp": "s3cret", "mode": "fast"},
                     declarations=["name"],
                     dynamics=[
-                        DynamicBinding(name="otp", source="vars"),
-                        DynamicBinding(name="item", source="memory"),
+                        DynamicBinding(name="otp", source="vars", shape="callback"),
+                        DynamicBinding(name="item", source="memory", shape="str"),
                     ],
                     snapshot="snap",
                     structure="",
@@ -740,8 +740,10 @@ class TestDynamicsRequestHygiene:
 
         for text in texts:
             assert text.index("RESULTS:") < text.index("DYNAMICS:") < text.index("PREVIOUS STEPS:")
-            assert '- otp — a call input resolved fresh at every execution; read it as DYNAMICS["otp"]' in text
-            assert '- item — a memory capture; read it as DYNAMICS["item"]' in text
+            assert (
+                '- otp — a call input resolved fresh at every execution (callback); read it as DYNAMICS["otp"]'
+            ) in text  # the shape rides the line identically in both providers
+            assert '- item — a memory capture (str); read it as DYNAMICS["item"]' in text
             assert "s3cret" not in text
 
 

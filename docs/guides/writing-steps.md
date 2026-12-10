@@ -105,11 +105,11 @@ See [Step cache](../reference/step-cache.md#addressing).
 ## Dynamic references — values that resolve at execution
 
 Some values must not become part of the sentence at all: a one-time code
-fetched from a message, a token valid for one login, anything secret or
-anything that changes between executions of the same step. The
-`{% dynamic %}` tag marks such a position. The value never enters the
-sentence, the cache address, an LLM request, a log record or an event — it
-resolves freshly at every execution of the step's code.
+fetched from a message, a token valid for one login, anything that changes
+between executions of the same step. The `{% dynamic %}` tag marks such a
+position. The value never enters the sentence or the cache address, and the
+runtime never writes it into a request block or a log record — it resolves
+freshly at every execution of the step's code.
 
 ```python
 def fetch_otp():  # your code — invoked once per execution of the step
@@ -141,9 +141,19 @@ t.step("open the item named {% dynamic item %}")  # item — a capture published
   callables behind the dynamic tag
 - The instruction sent to the LLM carries the position as `<dynamic:otp>`,
   and the request names the reference — never the value — in its `DYNAMICS`
-  block with the access form `DYNAMICS["otp"]`; the generated code defines
-  the module-level `DYNAMICS` dict and reads `DYNAMICS["otp"]` at its point
-  of use (see [LLM providers](../reference/llm-providers.md#parity))
+  block with the shape of the value and the access form `DYNAMICS["otp"]`:
+  its type, the key names of a dict, or `callback`; the generated code
+  defines the module-level `DYNAMICS` dict and reads `DYNAMICS["otp"]` at
+  its point of use (see [LLM providers](../reference/llm-providers.md#parity))
+- The pre-flight check holds the code to the declaration before the step
+  reaches the page: every declared input must be read as
+  `DYNAMICS["name"]`, and no other form passes — `.get(...)`, iteration, an
+  undeclared name or an ignored input blocks the candidate and the retry
+  carries the violation
+- A callable that raises fails the step with an error naming its input. When
+  a step that compares the value fails, the page library's error text quotes
+  the value — that text rides the attempt history and the failure log, so
+  the engineer sees which value ran
 - Addressing is value-independent: the tag stays in the addressing text
   verbatim, so one template is one cache entry across values — a cached step
   replays with whatever the current value is, without a model call (see
@@ -384,14 +394,17 @@ reads as a plain-language scenario. A failed step renders one structured
 message — the primary reason, the step and the full underlying error, the
 verdict — identical in the runner output, the log and the `on_step_failed`
 hook. Healing, cache writes and skipped writes are reported loudly through the
-same logger. Resolved dynamic values are the exception: they never appear in
-any record or event — a dynamic input renders as `<dynamic>` everywhere.
+same logger. Resolved dynamic values stay out of these records on their own:
+a dynamic input renders as `<dynamic>` in the inputs line and its event. The
+error text of a failed comparison is the exception — it may quote the value.
 
 ## Limitations
 
 !!! warning
     Step sentences land in the repository cache, the logs and the LLM
-    requests: never put secrets or personal data into a step. Values read
-    through `{% dynamic %}` are the sanctioned exception — they resolve at
-    execution and land nowhere (see
+    requests: never put secrets or personal data into a step — values read
+    through `{% dynamic %}` included. They stay out of the sentence, the
+    cache address and the request blocks, but a failed comparison quotes the
+    value in its error text, which reaches the attempt history and the logs
+    (see
     [Dynamic references](#dynamic-references-values-that-resolve-at-execution)).

@@ -74,6 +74,14 @@ class TestPreparedStepContract:
         assert PreparedStep().has_declarations is False
         assert PreparedStep(declarations=["name"]).has_declarations is True
 
+    def test_dynamic_names_is_a_plain_property(self) -> None:
+        assert isinstance(inspect.getattr_static(PreparedStep, "dynamic_names"), property)
+
+        assert PreparedStep().dynamic_names == []
+        assert PreparedStep(
+            dynamics=[DynamicBinding(name="otp", source="vars"), DynamicBinding(name="item", source="memory")]
+        ).dynamic_names == ["otp", "item"]  # first-reach order — the pre-flight declaration
+
 
 class TestDynamicBindingContract:
     """Contract tests: facade import, kw_only shape, empty defaults, frozen."""
@@ -89,20 +97,22 @@ class TestDynamicBindingContract:
     def test_is_a_pydantic_base_model(self) -> None:
         assert issubclass(DynamicBinding, pydantic.BaseModel)
 
-    def test_declares_exactly_two_fields(self) -> None:
-        assert set(DynamicBinding.model_fields) == {"name", "source"}
+    def test_declares_exactly_three_fields(self) -> None:
+        assert set(DynamicBinding.model_fields) == {"name", "source", "shape"}
 
     def test_fields_are_strings_with_empty_defaults(self) -> None:
         binding = DynamicBinding()
 
         assert binding.name == ""
         assert binding.source == ""
+        assert binding.shape == ""
 
     def test_construction_is_keyword_only(self) -> None:
-        binding = DynamicBinding(name="otp", source="vars")
+        binding = DynamicBinding(name="otp", source="vars", shape="str")
 
         assert binding.name == "otp"
         assert binding.source == "vars"
+        assert binding.shape == "str"
 
         with pytest.raises(TypeError):
             DynamicBinding("otp", "vars")  # type: ignore[misc]
@@ -188,7 +198,7 @@ class TestDynamicReferencesContract:
     def test_reached_vars_reference_appends_its_binding(self) -> None:
         prepared = render_step("enter {% dynamic vars.otp %}", "action", StepMemory(), {"otp": "111"})
 
-        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="str")]
 
     def test_reached_memory_reference_appends_its_binding(self) -> None:
         memory = StepMemory()
@@ -196,7 +206,7 @@ class TestDynamicReferencesContract:
 
         prepared = render_step("open the {% dynamic item %}", "action", memory, None)
 
-        assert prepared.dynamics == [DynamicBinding(name="item", source="memory")]
+        assert prepared.dynamics == [DynamicBinding(name="item", source="memory", shape="str")]
 
 
 class TestDynamicReferencesLogic:
@@ -210,7 +220,7 @@ class TestDynamicReferencesLogic:
 
         assert prepared.instruction == "open the item named <dynamic:item>"
         assert prepared.addressing_text == "open the item named {% dynamic item %}"
-        assert prepared.dynamics == [DynamicBinding(name="item", source="memory")]
+        assert prepared.dynamics == [DynamicBinding(name="item", source="memory", shape="str")]
 
     def test_dynamic_bindings_recorded_in_first_reach_order_with_dedup(self) -> None:
         memory = StepMemory()
@@ -230,7 +240,7 @@ class TestDynamicReferencesLogic:
     def test_dynamic_reference_valid_in_assertion(self) -> None:
         prepared = render_step("the total shows {% dynamic vars.total %}", "assertion", StepMemory(), {"total": 199.95})
 
-        assert prepared.dynamics == [DynamicBinding(name="total", source="vars")]
+        assert prepared.dynamics == [DynamicBinding(name="total", source="vars", shape="float")]
 
     def test_static_non_string_interpolation_stringifies(self) -> None:
         prepared = render_step("the total shows {{ vars.total }}", "assertion", StepMemory(), {"total": 199.95})
@@ -247,7 +257,7 @@ class TestDynamicReferencesLogic:
         )
 
         assert calls == []
-        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="callback")]
         assert prepared.instruction == f"enter <dynamic:otp> and see {probe}"
         assert "111" not in prepared.instruction.replace(str(probe), "")
 
@@ -323,7 +333,7 @@ class TestDynamicReferencesLogic:
 
         assert prepared.instruction == "fill <dynamic:otp> now"
         assert prepared.addressing_text == "fill {% dynamic vars . otp %} now"  # the span stays verbatim
-        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="str")]
 
     def test_dynamic_reference_in_loop_body_dedups_the_binding_and_repeats_the_placeholder(self) -> None:
         prepared = render_step(
@@ -332,7 +342,45 @@ class TestDynamicReferencesLogic:
 
         assert prepared.instruction == "[<dynamic:otp>][<dynamic:otp>]"  # one placeholder per reached occurrence
         assert prepared.addressing_text == "[{% dynamic vars.otp %}][{% dynamic vars.otp %}]"  # the tag span twice
-        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars")]  # one binding, not two
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="int")]  # one binding, not two
+
+    @pytest.mark.parametrize(
+        ("value", "shape"),
+        [
+            ("111", "str"),
+            (7, "int"),
+            (199.95, "float"),
+            (True, "bool"),
+            (None, "None"),
+            ([1, 2], "list"),
+            ({"login": "a", "password": "b"}, "dict: login, password"),
+            ({}, "dict"),
+            ({1: "a"}, "dict"),  # no string key to name
+            (object(), "object"),
+        ],
+    )
+    def test_binding_shape_names_the_type_never_the_value(self, value: object, shape: str) -> None:
+        prepared = render_step("enter {% dynamic vars.value %}", "action", StepMemory(), {"value": value})
+
+        assert prepared.dynamics == [DynamicBinding(name="value", source="vars", shape=shape)]
+
+    def test_callable_input_shape_names_the_callback(self) -> None:
+        fetch_otp = lambda: "111111"  # noqa: E731 — the plan's callable input
+
+        prepared = render_step("enter {% dynamic vars.otp %}", "action", StepMemory(), {"otp": fetch_otp})
+
+        assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="callback")]
+        assert "111111" not in prepared.dynamics[0].shape  # the result exists only at execution
+
+    def test_dict_shape_never_carries_a_value_and_caps_its_key_names(self) -> None:
+        secret = {"token": "s3cret-value", **{f"key{number}": number for number in range(12)}}
+
+        prepared = render_step("enter {% dynamic vars.data %}", "action", StepMemory(), {"data": secret})
+
+        assert prepared.dynamics[0].shape == (
+            "dict: token, key0, key1, key2, key3, key4, key5, key6, key7, key8, key9, key10"
+        )
+        assert "s3cret-value" not in prepared.dynamics[0].shape  # key names only — a value never renders
 
     def test_dynamic_tag_with_whitespace_control_keeps_its_span(self) -> None:
         prepared = render_step("A {%- dynamic vars.otp -%} B", "action", StepMemory(), {"otp": 1})
