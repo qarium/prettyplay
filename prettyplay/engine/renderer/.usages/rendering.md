@@ -77,6 +77,8 @@ prepared.dynamic_names  # ["item", "otp"] — the declaration the pre-flight gat
   it per execution
 - Every binding carries the shape of its value as seen at render — a type name, `dict` with
   its string key names, `list`, `None` or `callback` — metadata, never a value
+- `{% static expr %}` is the plain `{{ expr }}` interpolation in tag form: any Jinja expression,
+  its value entering both texts — it binds nothing and addresses exactly like `{{ expr }}`
 
 ## Authoring errors
 

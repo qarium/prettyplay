@@ -40,6 +40,7 @@ Capture tags come through the standard extension mechanism (subclass `Extension`
 - Valid in both step kinds — action and assertion
 - vars values may be of any type; a callable is never called by the renderer — execution resolves it
 - At each execution the engine writes the current values into the `DYNAMICS` dict of the generated module: a callable is re-evaluated, a plain value is placed as-is, a memory reference reads the latest published capture
+- `{% static expr %}` is the plain interpolation in tag form — any Jinja expression rendered into both texts exactly as `{{ expr }}` renders it; it binds nothing
 
 ## Separate namespaces — memory and call inputs
 

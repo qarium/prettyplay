@@ -106,6 +106,8 @@ def test_checkout(web):
 
 - `{% dynamic X %}` reads the value at execution time instead of the sentence carrying it at
   render time: `vars.name` references a call input, a bare `name` a memory capture of this test
+- `{% static expr %}` is the explicit static form — the plain `{{ expr }}` interpolation in tag
+  form: any Jinja expression, its value entering the sentence and the cache address
 - All four steps keep stable cache addresses across runs with different values — one cached
   step replays with any value
 - Availability is checked at render: a reference to an absent `vars` entry or an unpublished

@@ -689,3 +689,110 @@ class TestAddressingRender:
             pytest.raises(PrettyplayError, match="marker"),
         ):
             render_step("Say {{ name }} and {% var x %}", "action", memory, None)
+
+
+class TestStaticTag:
+    """Logic tests: the explicit static form of the plain interpolation — the value enters both texts."""
+
+    def test_static_tag_renders_like_the_plain_interpolation(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        tagged = render_step("code {% static vars.code %} and {% static item %}", "action", memory, {"code": "A1"})
+        plain = render_step("code {{ vars.code }} and {{ item }}", "action", memory, {"code": "A1"})
+
+        assert tagged.instruction == plain.instruction == "code A1 and Book"
+        assert tagged.addressing_text == plain.addressing_text == "code A1 and Book"
+        assert tagged.dynamics == []  # the channel stays closed — a static read never binds
+        assert tagged.declarations == []
+
+    @pytest.mark.parametrize(
+        ("expression", "rendered"),
+        [
+            ("vars.tags | join(', ')", "a, b"),
+            ("vars.number + 1", "2"),
+            ("vars.text ~ '!'", "x!"),
+            ("'literal'", "literal"),
+        ],
+    )
+    def test_static_tag_accepts_any_jinja_expression(self, expression: str, rendered: str) -> None:
+        inputs = {"tags": ["a", "b"], "number": 1, "text": "x"}
+
+        prepared = render_step(f"show {{% static {expression} %}}", "action", StepMemory(), inputs)
+
+        assert prepared.instruction == f"show {rendered}"
+        assert prepared.addressing_text == f"show {rendered}"
+        assert prepared.dynamics == []
+
+    def test_static_tag_with_whitespace_control(self) -> None:
+        prepared = render_step("A {%- static vars.code -%} B", "action", StepMemory(), {"code": "1"})
+
+        assert prepared.instruction == prepared.addressing_text == "A1B"
+
+    def test_static_tag_of_a_callable_renders_its_str_form(self) -> None:
+        fetch = lambda: "111"  # noqa: E731 — the plan's callable input
+
+        prepared = render_step("enter {% static vars.otp %}", "action", StepMemory(), {"otp": fetch})
+
+        assert prepared.instruction == f"enter {fetch}"  # callables belong behind the dynamic tag
+        assert prepared.dynamics == []
+
+    def test_empty_static_tag_is_malformed(self) -> None:
+        with pytest.raises(PrettyplayError, match="the step template is malformed"):
+            render_step("show {% static %}", "action", StepMemory(), None)
+
+    def test_static_tag_of_an_unavailable_name_fails_naming_it(self) -> None:
+        with pytest.raises(PrettyplayError, match=r"'vars\.missing' is undefined"):
+            render_step("show {% static vars.missing %}", "action", StepMemory(), None)
+
+    def test_static_tag_in_an_inactive_branch_renders_nothing(self) -> None:
+        prepared = render_step(
+            "{% if false %}{% static vars.code %}{% endif %}done", "action", StepMemory(), {"code": "1"}
+        )
+
+        assert prepared.instruction == prepared.addressing_text == "done"
+
+    def test_static_tag_inside_a_raw_block_stays_literal(self) -> None:
+        prepared = render_step("{% raw %}{% static vars.code %}{% endraw %}", "action", StepMemory(), None)
+
+        assert prepared.instruction == prepared.addressing_text == "{% static vars.code %}"
+
+    def test_static_tag_string_carrying_a_dynamic_tag_keeps_the_span_scan_in_sync(self) -> None:
+        prepared = render_step(
+            '{% static "{% dynamic vars.code %}" %}|{% dynamic vars.code %}|{% var name %}',
+            "action",
+            StepMemory(),
+            {"code": "1"},
+        )
+
+        assert prepared.instruction == "{% dynamic vars.code %}|<dynamic:code>|"
+        assert prepared.addressing_text == "{% dynamic vars.code %}|{% dynamic vars.code %}|{% var name %}"
+        assert [binding.name for binding in prepared.dynamics] == ["code"]
+        assert prepared.declarations == ["name"]
+
+    def test_static_and_dynamic_tags_coexist_in_one_sentence(self) -> None:
+        prepared = render_step(
+            "enter {% static vars.code %} then {% dynamic vars.otp %}",
+            "action",
+            StepMemory(),
+            {"code": "A1", "otp": "111"},
+        )
+
+        assert prepared.instruction == "enter A1 then <dynamic:otp>"
+        assert prepared.addressing_text == "enter A1 then {% dynamic vars.otp %}"
+        assert [binding.name for binding in prepared.dynamics] == ["otp"]
+
+    def test_static_tag_addresses_exactly_like_the_plain_interpolation(self) -> None:
+        from prettyplay.cache import StepIdentity, normalize_step_text  # noqa: PLC0415 — the addressing consumer
+
+        tagged = render_step("enter {% static vars.code %}", "action", StepMemory(), {"code": "A1"})
+        plain = render_step("enter {{ vars.code }}", "action", StepMemory(), {"code": "A1"})
+
+        first = StepIdentity(
+            cache_key="k", step_type="action", normalized_text=normalize_step_text(tagged.addressing_text)
+        )
+        second = StepIdentity(
+            cache_key="k", step_type="action", normalized_text=normalize_step_text(plain.addressing_text)
+        )
+
+        assert first.filename == second.filename

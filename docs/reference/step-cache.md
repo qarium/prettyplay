@@ -25,7 +25,9 @@ generated, not an error.
 Steps address the cache by their rendered sentence — the addressing text:
 
 - `{{ ... }}` interpolations substitute the actual values from vars and
-  memory — different values, different steps, no cross-value replay
+  memory — different values, different steps, no cross-value replay;
+  `{% static expr %}` is the same interpolation in tag form and addresses
+  exactly like it
 - an active `{% var name %}` capture tag stays in the addressing text
   verbatim — `Read {% var a %}` and `Read {% var x %}` are different steps
 - an active `{% dynamic name %}` reference tag stays verbatim too — and keeps

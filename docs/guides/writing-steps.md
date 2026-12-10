@@ -89,6 +89,11 @@ a capture name. Captures last until this test ends, including across page
 navigation. An `expect` may read captures but cannot declare one. Use Jinja's
 `raw` block when a sentence must contain literal template markers.
 
+`{% static vars.code %}` is the same static interpolation written as a tag —
+an exact synonym of `{{ vars.code }}`: any Jinja expression, its value
+entering the sentence and the cache address. It reads symmetrically next to
+`{% dynamic %}` in a sentence that mixes both kinds.
+
 Steps address the cache by their rendered sentence: `{{ name }}`
 interpolations substitute the actual values from memory and `vars`, so the
 same template with different values is a different step — no cross-value
@@ -125,6 +130,9 @@ t.step("open the item named {% dynamic item %}")  # item — a capture published
   the call input `otp`. Anything else — a dotted path, a string literal, a
   filter — fails loudly at the call as an authoring error, exactly like a
   malformed capture tag
+- The static counterpart is `{% static expr %}` — the plain `{{ expr }}`
+  interpolation written as a tag: any Jinja expression, its value entering the
+  sentence and the cache address; it binds nothing
 - Availability is checked at render time, before any page or cache
   involvement, against the same data the plain interpolations read: a missing
   name raises `PrettyplayError` naming the reference and its source — «the

@@ -361,3 +361,27 @@ def test_no_dynamics_end_to_end_is_byte_identical(tmp_path: Path) -> None:
 
     # the baseline execution path: the identical render replayed without a provider call
     assert page.calls == [("goto", "https://app.example.com"), ("goto", "https://app.example.com")]
+
+
+#: A self-contained candidate of a static step — the value embedded as a literal, no DYNAMICS.
+STATIC_CODE = "def step(page) -> None:\n    page.get_by_label('Code').fill('111')\n"
+
+
+def test_static_tag_addresses_by_value_like_the_plain_interpolation(tmp_path: Path) -> None:
+    """The explicit static form is the plain interpolation end to end: the value is the address."""
+    tagged = "enter {% static vars.code %}"
+    plain = "enter {{ vars.code }}"
+    provider = RecordingProvider(answers=[STATIC_CODE, STATIC_CODE])
+    page = FakePage()
+
+    with installed_test(tmp_path, provider, page, "static-flow") as test:
+        test.step(tagged, vars={"code": "111"})  # generation
+        test.step(tagged, vars={"code": "111"})  # the same value — the cached replay
+        test.step(plain, vars={"code": "111"})  # the plain form addresses the same step
+        test.step(tagged, vars={"code": "222"})  # a new value — a new step
+        test.close()
+
+    assert len(provider.generation_requests) == 2  # one generation per distinct value
+    assert [request["dynamics"] for request in provider.generation_requests] == [[], []]
+    assert [request["instruction"] for request in provider.generation_requests] == ["enter 111", "enter 222"]
+    assert page.calls == [("get_by_label", "Code"), ("fill", "111")] * 4

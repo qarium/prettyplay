@@ -130,7 +130,9 @@ reference instead of interpolated: `{% dynamic vars.otp %}` (a call input) or
 `{% dynamic item %}` (a captured value). The position renders as
 `<dynamic:NAME>` in the prepared instruction, the value resolves at every
 execution of the step's code (a callable input fires once per execution) and
-the runtime hands it to the code as `DYNAMICS["otp"]`. One template is one
+the runtime hands it to the code as `DYNAMICS["otp"]`. The static counterpart
+is `{% static vars.otp %}` — the plain `{{ vars.otp }}` interpolation in tag
+form. One template is one
 cache entry across values — the address keeps the tag verbatim and never the
 value. See
 [Dynamic references](docs/guides/writing-steps.md#dynamic-references-values-that-resolve-at-execution).

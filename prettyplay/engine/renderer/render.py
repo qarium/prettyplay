@@ -185,7 +185,8 @@ class VarExtension(Extension):
 #: The tag grammar of the source scan — tag begins with the optional whitespace-control
 #: characters Jinja accepts (``-``, ``+``, ``~``), the block and variable ends, the
 #: ``{% var name %}`` and ``{% dynamic name %}`` shapes, and one leading identifier.
-#: Jinja validates names.
+#: Jinja validates names. ``{% static expr %}`` is the plain interpolation in tag form —
+#: it needs no span and takes the generic block skip.
 _TAG_BEGIN = re.compile(r"\{[{%#][-+~]?")
 _VAR_TAG = re.compile(r"\{%[-+~]?\s*var\s+([^\s%}]+)\s*[-+~]?%\}")
 #: The dotted ``vars.name`` body tolerates whitespace around the dot — Jinja's
@@ -415,22 +416,27 @@ class _MarkedVarExtension(VarExtension):
         return marker
 
 
-class _MarkedDynamicExtension(Extension):
-    """The dynamic reference extension — a reached ``{% dynamic ... %}`` tag emits a marker.
+class _ReferenceTagExtension(Extension):
+    """The reference tag extension — ``{% static expr %}`` and ``{% dynamic name %}``.
 
-    A reached tag checks availability against the same snapshot and inputs the
-    plain interpolation reads, records a :class:`DynamicBinding` on first reach
-    (the runtime value channel keys by name alone, so one name reached through
-    two sources is a loud authoring error), and returns a unique opaque marker
-    instead of any value: the single render output carries one marker per
-    reached occurrence, and the post-render pass replaces the markers with the
-    ``<dynamic:NAME>`` placeholder for the instruction and the recorded tag
-    source span for the addressing text. The value never enters either text.
+    The static tag is the explicit form of the plain interpolation: any Jinja
+    expression, its value rendered into both texts exactly as ``{{ expr }}``
+    renders it — no marker, no binding.
+
+    A reached dynamic tag checks availability against the same snapshot and
+    inputs the plain interpolation reads, records a :class:`DynamicBinding` on
+    first reach (the runtime value channel keys by name alone, so one name
+    reached through two sources is a loud authoring error), and returns a
+    unique opaque marker instead of any value: the single render output
+    carries one marker per reached occurrence, and the post-render pass
+    replaces the markers with the ``<dynamic:NAME>`` placeholder for the
+    instruction and the recorded tag source span for the addressing text. The
+    value never enters either text.
     One instance lives in one environment, and one environment serves one
     render, so the span queue and the marker map are per-render.
     """
 
-    tags: ClassVar[set[str]] = {"dynamic"}
+    tags: ClassVar[set[str]] = {"dynamic", "static"}
 
     def __init__(self, environment: Environment) -> None:
         """Construct the extension with empty per-render state.
@@ -448,24 +454,36 @@ class _MarkedDynamicExtension(Extension):
         self.memory_snapshot: dict[str, str] = {}
 
     def parse(self, parser: Parser) -> nodes.Output:
-        """Parse one dynamic reference tag into an output node carrying its source span.
+        """Parse one reference tag into its output node.
 
-        The grammar accepts exactly one Jinja identifier — a memory-capture
-        reference — or the ``vars.``-prefixed form — a call-input reference.
-        Any other shape (an attribute chain, a literal, a filter) is an
-        authoring error mirroring the capture-tag grammar wording.
+        ``{% static expr %}`` takes any Jinja expression and becomes the plain
+        output of that expression — the ``{{ expr }}`` interpolation in tag
+        form. The dynamic grammar accepts exactly one Jinja identifier — a
+        memory-capture reference — or the ``vars.``-prefixed form — a
+        call-input reference. Any other shape (an attribute chain, a literal,
+        a filter) is an authoring error mirroring the capture-tag grammar
+        wording.
 
         Args:
-            parser: The active Jinja parser positioned at the ``dynamic`` tag token.
+            parser: The active Jinja parser positioned at the ``static`` or
+                the ``dynamic`` tag token.
 
         Returns:
-            The output node emitting the occurrence marker and recording the
+            The static tag's expression as the output node; the dynamic tag's
+            output node emitting the occurrence marker and recording the
             binding when the tag is reached.
 
         Raises:
-            PrettyplayError: The tag body is not one identifier or ``vars.identifier``.
+            PrettyplayError: The dynamic tag body is not one identifier or
+                ``vars.identifier``.
         """
-        tag_token = parser.stream.expect("name:dynamic")
+        tag_token = next(parser.stream)
+
+        if tag_token.value == "static":
+            # the block end stays to the caller — Jinja's own statement loop consumes it
+            expression = parser.parse_expression()
+
+            return nodes.Output([expression]).set_lineno(tag_token.lineno)  # type: ignore[return-value]
 
         first = next(parser.stream)
 
@@ -658,13 +676,15 @@ def render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, o
 
     Compiles the sentence through a fresh Jinja environment — plain text, strict
     undefined values, the ``{% var %}`` capture extension and the
-    ``{% dynamic ... %}`` reference extension — and renders it exactly once with
-    the memory snapshot and the inputs namespace: both texts of the product
-    come from that one evaluation, so they observe the same values and the same
-    branch decisions. A reached dynamic reference checks availability against
-    that snapshot and records its binding, but its value never enters either
-    text — the instruction carries a ``<dynamic:NAME>`` placeholder and the
-    addressing text keeps the tag verbatim. All authoring errors raise
+    ``{% static expr %}`` / ``{% dynamic name %}`` reference tags — and renders
+    it exactly once with the memory snapshot and the inputs namespace: both
+    texts of the product come from that one evaluation, so they observe the
+    same values and the same branch decisions. A static tag is the plain
+    interpolation in tag form — its value enters both texts exactly as
+    ``{{ expr }}`` places it. A reached dynamic reference checks availability
+    against that snapshot and records its binding, but its value never enters
+    either text — the instruction carries a ``<dynamic:NAME>`` placeholder and
+    the addressing text keeps the tag verbatim. All authoring errors raise
     ``PrettyplayError`` naming the problem and the offending name, before any
     browser execution.
 
@@ -691,10 +711,10 @@ def render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, o
     inputs = {} if vars is None else dict(vars)
 
     environment = Environment(
-        autoescape=False, undefined=StrictUndefined, extensions=[_MarkedVarExtension, _MarkedDynamicExtension]
+        autoescape=False, undefined=StrictUndefined, extensions=[_MarkedVarExtension, _ReferenceTagExtension]
     )
     var_extension = next(ext for ext in environment.extensions.values() if isinstance(ext, _MarkedVarExtension))
-    dynamic_extension = next(ext for ext in environment.extensions.values() if isinstance(ext, _MarkedDynamicExtension))
+    dynamic_extension = next(ext for ext in environment.extensions.values() if isinstance(ext, _ReferenceTagExtension))
     var_extension.spans, dynamic_extension.spans = _tag_spans(text)
     dynamic_extension.vars_inputs = inputs
     dynamic_extension.memory_snapshot = snapshot
