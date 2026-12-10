@@ -1301,40 +1301,55 @@ The `SYSTEM_PROMPT` mirror of `steering.py` gains the three practice additions b
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] **STEP 0 (Declaration)**: declare Task 9 in the session
-- [ ] **STEP 1 (Contract tests)** in `tests/engine/steering/test_steering.py`: the guided
+- [x] **STEP 0 (Declaration)**: declare Task 9 in the session
+- [x] **STEP 1 (Contract tests)** in `tests/engine/steering/test_steering.py`: the guided
       request recorded by the fake provider receives `dynamics=prepared.dynamics`; the turn
       execution reaches `run_step_code` with the dynamic inputs (mock/patch the call and
       record kwargs) (expected to fail)
-- [ ] **STEP 2 (Implementation)** in `prettyplay/engine/steering/steering.py`:
-  - [ ] **REPL cycle (M-R1–M-R3)**: drive the dialog with scripted stdin
+      (done: `test_guided_request_carries_the_dynamic_bindings` +
+      `test_turn_execution_carries_the_dynamic_inputs`; the FakeProvider double now records
+      the `dynamics` kwarg; the turn test failed red on the bare call before the fix — the
+      guided-request half already threaded with Task 7's port alignment and is now pinned)
+- [x] **STEP 2 (Implementation)** in `prettyplay/engine/steering/steering.py`:
+  - [x] **REPL cycle (M-R1–M-R3)**: drive the dialog with scripted stdin
         (`guidance\ny\nquit`), the fake provider returning code that reads
         `DYNAMICS["otp"]`, `vars={"otp": "111"}` — observe the recorded request (DYNAMICS
         block, no `"111"`), the banner (`<dynamic:otp>`), the successful turn; reload after
         each edit; migrate
-  - [ ] Step 4 (guided request): pass `dynamics=prepared.dynamics` beside
+  - [x] Step 4 (guided request): pass `dynamics=prepared.dynamics` beside
         inputs/declarations
-  - [ ] Step 6 (turn execution): `run_step_code(code, page, dynamics=prepared.dynamics or
+        (already present from Task 7's port alignment — verified in the REPL drive and
+        pinned by the new contract test)
+  - [x] Step 6 (turn execution): `run_step_code(code, page, dynamics=prepared.dynamics or
         None, vars=prepared.inputs or None, memory=memory)` — replaces the bare call; the
         settle window never re-arms (unchanged)
-  - [ ] `SYSTEM_PROMPT` mirror: copy the practice section byte-identically (three additions)
-- [ ] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
+  - [x] `SYSTEM_PROMPT` mirror: copy the practice section byte-identically (three additions)
+- [x] **STEP 3 (Interface verification)**: `/opt/project/bin/python -m pytest
       tests/engine/steering/ -v` — contract tests pass
-- [ ] **STEP 4 (Logic tests)** — the design's scenario, verbatim:
-  - [ ] `test_steering_turn_resolves_dynamics` — Setup: steering with scripted stdin
+- [x] **STEP 4 (Logic tests)** — the design's scenario, verbatim:
+  - [x] `test_steering_turn_resolves_dynamics` — Setup: steering with scripted stdin
         (`guidance\ny\nquit`), fake provider returning code that reads `DYNAMICS["otp"]`,
         `vars={"otp": "111"}`, memory. Input: `steering.steer(failure, identity,
         prepared_with_dynamics, ...)`. Assertions: the turn succeeds; the recorded request
         text contains the DYNAMICS block and not `"111"`; the banner shows `<dynamic:otp>`.
         Sufficiency: the dialog's own execution and request surfaces
-- [ ] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/steering/ -x`
+        (request-surface pin: the recorded call carries the bindings and the placeholder
+        instruction — the composed block text is the port layer's Task 4 pin; hygiene
+        asserted on banner, stdout and caplog)
+- [x] **STEP 5 (Debugging)**: `/opt/project/bin/python -m pytest tests/engine/steering/ -x`
       then the full suite — fix until green
-- [ ] **STEP 6 (Contract re-verification)**: the dialog's exit paths, history records, gate
+      (done: 66 steering tests; full suite 1721 passed, 3 skipped, 0 failed — the two
+      remaining pre-existing baseline failures, the steering mirror lockstep and the
+      `test_groups_integration` aggregate, closed with this task)
+- [x] **STEP 6 (Contract re-verification)**: the dialog's exit paths, history records, gate
       and write-back semantics are untouched; a stuck step without dynamics behaves
       byte-identically
-- [ ] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/steering/` and
+      (done: all pre-existing steering tests pass — one shape-pinning update: the recorded
+      request key set gains `dynamics`, the double's recording, not behavior)
+- [x] **STEP 7 (Lint)**: M-L2 + M-L3 on `prettyplay/engine/steering/` and
       `tests/engine/steering/` (M-L5)
-- [ ] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
+      (done: ruff check clean, format clean on both paths)
+- [x] **STEP 8 (Completion)**: checkboxes; full suite green; → REVIEW → APPROVAL → commit
       (M-G2) → NEXT TASK
 
 ### Task 10: Root facade — any-typed `vars`, mapping-only validation, executor replay closure
