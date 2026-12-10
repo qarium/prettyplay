@@ -1473,28 +1473,43 @@ criterion of the whole change lands here: one cache entry across different value
 
 **CRITICAL: `CODEMANIFEST` files — read-only contract definitions. Do NOT modify them. If implementation does not match the contract, fix the implementation — never fix the contract.**
 
-- [ ] Create/extend the integration test file `tests/test_dynamics_integration.py`
+- [x] Create/extend the integration test file `tests/test_dynamics_integration.py`
       (mirroring the existing `tests/test_integration.py` fixture discipline: fake provider
       doubles, fake `PageFacade`, `StepMemory`, `caplog` at INFO on `prettyplay`)
-- [ ] Test cross-entity interaction: `test_one_cache_entry_across_different_values` —
+      (done: local `RecordingProvider`/`FakePage` doubles and the `installed_test` helper
+      mirror the parent file's discipline; the memory assertions ride the executor's
+      `StepMemory` snapshot)
+- [x] Test cross-entity interaction: `test_one_cache_entry_across_different_values` —
       Setup: engine-level integration with a fake provider counting `generate_step_code`
       calls and a real `StepCache` in `tmp_path` (M-T7 file I/O). Input:
       `web.step("enter {% dynamic vars.otp %}", vars={"otp": "111"})` then the same template
       with `vars={"otp": "222"}`. Assertions: one provider call total; the cache directory
       holds one step file; run 2's executed code is the cached code. Sufficiency: the
       headline acceptance criterion — replay without a model call
-- [ ] Test cross-entity interaction: `test_dynamic_channel_end_to_end` — a facade-level step
+      (done: one generation request, exactly one step file under the tag-verbatim address,
+      both values observed through `DYNAMICS`, the file loads back the generated code)
+- [x] Test cross-entity interaction: `test_dynamic_channel_end_to_end` — a facade-level step
       with a callable `vars` input and a memory-capture dynamic reference: generation (fake
       provider taught to emit `DYNAMICS["..."]`-reading code) → execution (values resolved
       per execution) → capture publication → cached replay with a changed value — every
       stage observes the current value; no resolved value in any caplog record
-- [ ] Test edge case: `test_no_dynamics_end_to_end_is_byte_identical` — the pre-existing
+      (done: capture reads its value off the fake page (`page.item_name()`), so the fixture
+      code embeds no value; the callable fired once per execution, the replay re-resolved,
+      and the only caplog record naming the captured value is the sanctioned
+      `captured: name = 'Book'` publication — the otp samples appear nowhere)
+- [x] Test edge case: `test_no_dynamics_end_to_end_is_byte_identical` — the pre-existing
       integration tests (the full-suite regression net of Tasks 3–10) pass unchanged; a
       dynamics-free template produces byte-identical requests and executions to the baseline
       recorded in Task 1
-- [ ] Run validation: `/opt/project/bin/python -m pytest tests/test_dynamics_integration.py
+      (done: the composed `build_fields_text(..., dynamics=[])` output equals the pre-change
+      section grammar byte for byte, no DYNAMICS block; the identical render replays without
+      a provider call)
+- [x] Run validation: `/opt/project/bin/python -m pytest tests/test_dynamics_integration.py
       -v` then `/opt/project/bin/python -m pytest tests/ -x` (full suite green)
-- [ ] Lint: M-L2 + M-L3 on `tests/test_dynamics_integration.py`
+      (done: 3 passed on the new file; full suite 1728 passed, 3 skipped, 0 failed)
+- [x] Lint: M-L2 + M-L3 on `tests/test_dynamics_integration.py`
+      (done: ruff check clean on `prettyplay/` and the file; format applied and re-verified;
+      the two `.usages` markdown artifacts stay in the untouched Task 1 baseline)
 
 ### Task 12: Documentation, compatibility record and final validation (infrastructure)
 
