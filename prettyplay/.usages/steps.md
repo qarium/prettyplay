@@ -51,11 +51,11 @@ with PrettyPlay("login-flow") as t:
 - step(text, delay=1.5) — a quiet pause in seconds before the step runs: the declared seconds
   pass first, then the render happens and the started event fires with the ready layer, then the
   code; a step never reached never pauses
-- step(text, vars={"expected": "Details"}) — the call-local string inputs; separate namespace from memory
+- step(text, vars={"expected": "Details"}) — the call-local inputs, values of any type; separate namespace from memory
 - step(text, _scope="pages/login") — the step scope: the shared cache namespace of one page object;
   keyword-only, None — unscoped; see "The step scope (_scope)"
 - The optional tries, delay and vars parameters are keyword-only and accepted by both step kinds; invalid values (zero/negative
-  tries, negative delay) and non-string vars values fail loudly at the call
+  tries, negative delay) and a non-mapping vars value fail loudly at the call
 
 ## Templates and step memory
 
@@ -85,9 +85,45 @@ t.expect("The page contains {{ name }} and {{ vars.expected }}", vars={"expected
 ```
 
 - `{{ name }}` reads memory, `{{ vars.name }}` reads the call input — separate namespaces, neither overwrites the
-  other; call inputs never establish memory; values are strings only
+  other; call inputs never establish memory; values may be of any type — static interpolation
+  stringifies, dynamic references pass the raw value to the step code
 - Standard Jinja stays available (filters, conditions, `set` — template-local); missing values fail loudly naming
   the name; author-written `| default(...)` and `is defined` behave as authored
+
+## Dynamic step parameters — `{% dynamic %}`
+
+```python
+def test_checkout(web):
+    web.step("read the first item name into {% var item %}")
+    web.step("open the item named {% dynamic item %}")  # memory dynamic: tag in address, latest capture at run
+    web.step(
+        "enter the one-time code {% dynamic vars.otp %}", vars={"otp": fetch_fresh_otp}
+    )  # callable: re-resolved on every execution/retry
+    web.expect(
+        "the total shows {% dynamic vars.total %}", vars={"total": 199.95}
+    )  # non-string constant reaches code as float
+```
+
+- `{% dynamic X %}` reads the value at execution time instead of the sentence carrying it at
+  render time: `vars.name` references a call input, a bare `name` a memory capture of this test
+- The step code reads the value under the key written in the tag — `DYNAMICS["vars.name"]` for a
+  call input, `DYNAMICS["name"]` for a capture — so one name may serve both sources in one step
+- `{% static expr %}` is the explicit static form — the plain `{{ expr }}` interpolation in tag
+  form: any Jinja expression, its value entering the sentence and the cache address
+- All four steps keep stable cache addresses across runs with different values — one cached
+  step replays with any value
+- Availability is checked at render: a reference to an absent `vars` entry or an unpublished
+  capture fails loudly naming the reference, before any page, cache or LLM involvement
+- `vars` values may be of any type: a static `{{ vars.x }}` interpolates the stringified form;
+  a dynamic value reaches the step code as-is — an int stays an int, a float stays a float
+- A callable input is invoked once per execution — retries inside the settle window and healed
+  re-runs each observe a fresh value; a memory dynamic reads the latest published capture
+- The runtime never writes a dynamic value into a request block or a log record — the
+  `inputs:` line and the `step_inputs` event render it as `name = <dynamic>`; requests carry
+  the DYNAMICS block with keys, sources, value shapes and access forms
+- The pre-flight gate holds the generated code to the declaration: each declared input must be
+  read as `DYNAMICS["key"]` and nothing else passes. A failed comparison may still quote the
+  value in the page library's error text, which rides the attempt history and the failure log
 
 ## Literal Jinja in existing sentences
 

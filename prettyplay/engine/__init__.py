@@ -3,7 +3,7 @@
 from .attempts import StepAttempt
 from .classification import classify_step_failure
 from .compliance import check_step_compliance
-from .execution import run_step_code
+from .execution import resolve_dynamics, run_step_code
 from .generator import StepGenerator
 from .healer import StepHealer
 from .preflight import check_step_code
@@ -17,5 +17,6 @@ __all__ = [
     "check_step_compliance",
     "classify_step_failure",
     "format_step_error",
+    "resolve_dynamics",
     "run_step_code",
 ]

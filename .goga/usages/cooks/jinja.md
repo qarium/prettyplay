@@ -31,6 +31,18 @@ Capture tags come through the standard extension mechanism (subclass `Extension`
 - Only tags reached during rendering create expected results — a declaration inside an inactive branch declares nothing
 - Capture tags are invalid in `expect` — rejected before execution rendering
 
+## Dynamic references — the `{% dynamic %}` tag
+
+- `{% dynamic vars.name %}` references a call input; `{% dynamic name %}` references a memory capture
+- Availability is checked at render — an absent vars entry or an unpublished capture fails loudly naming the reference, before any code runs
+- The value is never rendered into either text: the instruction carries a clearly delimited placeholder; the addressing text keeps the tag source verbatim — the address never depends on the value
+- A repeated reference to one name within one render is allowed — it is a read, not a slot
+- A call input occupies the `vars.`-qualified key of the runtime channel, a memory capture its bare name — one name may be referenced from both sources in one render
+- Valid in both step kinds — action and assertion
+- vars values may be of any type; a callable is never called by the renderer — execution resolves it
+- At each execution the engine writes the current values into the `DYNAMICS` dict of the generated module under the key of each reference: a callable is re-evaluated, a plain value is placed as-is, a memory reference reads the latest published capture
+- `{% static expr %}` is the plain interpolation in tag form — any Jinja expression rendered into both texts exactly as `{{ expr }}` renders it; it binds nothing
+
 ## Separate namespaces — memory and call inputs
 
 ```python
@@ -40,6 +52,7 @@ template.render(memory, vars={"expected": "Details"})
 - `{{ name }}` reads memory; `{{ vars.expected }}` reads the call input
 - Neither namespace overwrites the other; call inputs never establish memory
 - Rendering starts from a snapshot of memory and inputs — a step's own new captures are invisible to its template
+- `vars` accepts values of any type; static interpolation stringifies through Jinja, dynamic references pass the value to the code as-is
 
 ## Missing values — loud failure, authored absence handling
 
@@ -53,6 +66,7 @@ except UndefinedError as error:
 ```
 
 - `StrictUndefined` raises on ordinary interpolation and names the unavailable variable; Jinja's default `Undefined` would silently render it as an empty string
+- a dynamic reference to an unavailable name fails identically — availability is a render-time check even though the value resolves at execution
 - Author-written `| default(...)` and `is defined` keep standard behavior; generation and healing never add fallbacks
 - No silent guessing and no re-reading the page to fill a missing name
 
@@ -69,6 +83,7 @@ sentence the cache identity is built from:
 
 - `{{ ... }}` interpolations substitute the actual values from the same snapshot (memory + vars)
 - an active `{% var name %}` tag stays in the output verbatim — `{% var name %}` as written
+- a reached `{% dynamic ... %}` tag stays in the addressing text verbatim, exactly like a capture tag
 - an inactive branch contributes nothing — its tags disappear with the branch
 - substituted values are data: a captured string containing `{{ x }}` stays literal here too
 

@@ -38,11 +38,14 @@ healed = recovery.recover(
 2. `product_defect` fails loudly; `incurable` fails terminally; a root named outside the group
    ends in the honest terminal failure naming that step.
 3. `recoverable`: the row runs from the earliest affected group step through the failed step —
-   each step is
-   re-rendered against the current context (its template sentence, its recorded inputs, the current memory),
-   regenerates as its own unit (the diagnosis recommendation + the group framing ride the request), re-executes
-   immediately on the current page, validates its returned result, passes the two-dimension compliance gate,
-   publishes its captures to the test memory and writes back to the cache per step.
+   each step is re-rendered against the current context (its template sentence, its recorded
+   inputs — any-typed as recorded — and the current memory; a dynamic reference to a capture
+   unpublished at the re-render fails loudly as that step's own failure), regenerates as its own
+   unit (the diagnosis recommendation + the group framing + the DYNAMICS block of dynamic
+   references ride the request), re-executes immediately on the current page with the dynamic
+   values resolved fresh inside `run_step_code`, validates its returned result, passes the
+   two-dimension compliance gate, publishes its captures to the test memory and writes back to
+   the cache per step.
 4. A repeat failure re-enters a fresh diagnosis and a new cycle while cycles remain; every new
    cycle grants each row step a fresh full healing counter; the number of cycles per group is
    capped by `healing_attempts` — never infinite.

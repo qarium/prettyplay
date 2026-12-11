@@ -24,7 +24,7 @@ from prettyplay.engine.attempts import (
 )
 from prettyplay.engine.compliance import COMPLIANCE_PROMPT
 from prettyplay.engine.generator import SYSTEM_PROMPT as ENGINE_SYSTEM_PROMPT
-from prettyplay.engine.renderer import PreparedStep, StepMemory
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory
 from prettyplay.engine.steering.steering import SYSTEM_PROMPT
 from prettyplay.engine.text import format_step_error
 from prettyplay.failures import ComplianceVerdictError, FailureVerdict, IncurableStepError, LLMUnavailableError
@@ -170,6 +170,7 @@ class FakeProvider:
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -189,6 +190,7 @@ class FakeProvider:
                 "group_prompt": group_prompt,
                 "inputs": inputs,
                 "declarations": declarations,
+                "dynamics": dynamics,
                 "snapshot": snapshot,
                 "structure": structure,
                 "page_url": page_url,
@@ -516,6 +518,67 @@ class TestStepSteeringContract:
         assert healed is not None
         assert provider.compliance_calls == []  # the gate never ran — fully the old behavior
 
+    def test_guided_request_carries_the_dynamic_bindings(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The guided request receives the render product's dynamics beside its inputs and declarations."""
+        from prettyplay.engine.steering import StepSteering  # noqa: PLC0415 — cell facade check
+
+        provider = FakeProvider(answers=[GENERATED_CODE])
+        fixture = SteeringFixture(provider, tmp_path)
+        steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
+        dynamics = [DynamicBinding(name="otp", source="vars")]
+        prepared = PreparedStep(
+            instruction="type the code <dynamic:vars.otp>",
+            addressing_text="type the code {% dynamic vars.otp %}",
+            inputs={"otp": "111"},
+            dynamics=dynamics,
+        )
+        _script_input(monkeypatch, ["type the one-time code", "y"])
+        monkeypatch.setattr(f"{STEPPING_MODULE}.run_step_code", mock.Mock(return_value=None))
+
+        steering.steer(_failure(), _identity_of(prepared), prepared, "action", [], None, FakePage(), [], StepMemory())
+
+        request = provider.calls[0]
+        assert request["dynamics"] is prepared.dynamics  # the render product's own bindings ride the request
+        assert request["dynamics"] == dynamics
+        assert request["inputs"] == {"otp": "111"}  # beside the inputs and declarations, never inside them
+        assert request["declarations"] == []
+
+    def test_turn_execution_carries_the_dynamic_inputs(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """The turn execution reaches run_step_code with the dynamic bindings, the inputs and the memory."""
+        from prettyplay.engine.steering import StepSteering  # noqa: PLC0415 — cell facade check
+
+        provider = FakeProvider(answers=[GENERATED_CODE])
+        fixture = SteeringFixture(provider, tmp_path)
+        steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
+        dynamics = [DynamicBinding(name="otp", source="vars")]
+        prepared = PreparedStep(
+            instruction="type the code <dynamic:vars.otp>",
+            addressing_text="type the code {% dynamic vars.otp %}",
+            inputs={"otp": "111"},
+            dynamics=dynamics,
+        )
+        memory = StepMemory()
+        page = FakePage()
+        execute = mock.Mock(return_value=None)
+        _script_input(monkeypatch, ["type the one-time code", "y"])
+        monkeypatch.setattr(f"{STEPPING_MODULE}.run_step_code", execute)
+
+        steering.steer(_failure(), _identity_of(prepared), prepared, "action", [], None, page, [], memory)
+
+        assert execute.call_count == 1  # the approved turn executed once
+        assert execute.call_args.kwargs["dynamics"] is prepared.dynamics  # the render product's own list
+        assert execute.call_args.kwargs["vars"] == {"otp": "111"}
+        assert execute.call_args.kwargs["memory"] is memory
+        assert execute.call_args.args == (GENERATED_CODE, page)  # the code and the page stay positional
+
 
 class TestStepSteeringLogic:
     """Logic tests: approved and rejected turns, red turns, exit paths, local commands, dead pages."""
@@ -582,6 +645,49 @@ class TestStepSteeringLogic:
         assert "generated code:" in out  # the complete code showed at the approval gate
         assert GENERATED_CODE in out
         assert "healed step written to the cache" in out
+
+    def test_steering_turn_resolves_dynamics(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A turn over a dynamic step resolves the current value inside the execution — never on a visible surface.
+
+        The candidate reads ``DYNAMICS["vars.otp"]``: the green heal proves the resolved value landed
+        before the step call (a broken channel leaves the module dict empty — KeyError, red turn).
+        """
+        from prettyplay.engine.steering import StepSteering  # noqa: PLC0415 — cell facade check
+
+        dynamic_code = 'DYNAMICS = {}\ndef step(page) -> None:\n    assert DYNAMICS["vars.otp"]\n'
+        provider = FakeProvider(answers=[dynamic_code])
+        fixture = SteeringFixture(provider, tmp_path)
+        steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
+        prepared = PreparedStep(
+            instruction="type the code <dynamic:vars.otp>",
+            addressing_text="type the code {% dynamic vars.otp %}",
+            inputs={"otp": "111"},
+            dynamics=[DynamicBinding(name="otp", source="vars")],
+        )
+        _script_input(monkeypatch, ["type the one-time code", "y", "quit"])
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            healed = steering.steer(
+                _failure(), _identity_of(prepared), prepared, "action", [], None, FakePage(), [], StepMemory()
+            )
+
+        assert healed is not None  # the turn ran green — DYNAMICS["vars.otp"] resolved inside the execution
+        assert healed.code == dynamic_code
+
+        request = provider.calls[0]  # the request surface: the bindings ride, the value never composes text
+        assert request["dynamics"] == [DynamicBinding(name="otp", source="vars")]
+        assert request["instruction"] == "type the code <dynamic:vars.otp>"
+
+        out = capsys.readouterr().out
+        assert "<dynamic:vars.otp>" in out  # the banner shows the placeholder, not the value
+        assert "111" not in out  # the resolved value never reaches the dialog surface
+        assert "111" not in caplog.text  # nor any log record of the turn
 
     def test_write_back_carries_stuck_render_addressing_text(
         self,
@@ -767,6 +873,7 @@ class TestStepSteeringLogic:
             "group_prompt",
             "inputs",
             "declarations",
+            "dynamics",
             "snapshot",
             "structure",
             "page_url",

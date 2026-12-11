@@ -23,13 +23,14 @@ from prettyplay.engine.attempts import (
 )
 from prettyplay.engine.generator import SYSTEM_PROMPT
 from prettyplay.engine.polling import SettleWindow
-from prettyplay.engine.renderer import PreparedStep, StepMemory
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory
 from prettyplay.failures import ComplianceVerdictError, IncurableStepError, LLMUnavailableError, ProductDefectError
 from prettyplay.llm import ComplianceFinding, FailureClassification, ScenarioStep
 from prettyplay.reporting import StepHooks, StepReporter
 from prettyplay.skills import load_skill
 
 WORKING_CODE = "def step(page) -> None:\n    page.goto('https://example.com')\n"
+DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["vars.otp"])\n'
 BROKEN_CODE = "def step(page) -> None:\n    page.get_by_role('button', name='Войти').click()\n"
 
 #: a candidate whose execution fails with a RuntimeError raised by the step itself
@@ -177,6 +178,7 @@ class StubProvider:
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,
@@ -196,6 +198,7 @@ class StubProvider:
                 "group_prompt": group_prompt,
                 "inputs": inputs,
                 "declarations": declarations,
+                "dynamics": dynamics,
                 "snapshot": snapshot,
                 "structure": structure,
                 "page_url": page_url,
@@ -408,6 +411,39 @@ class TestStepGeneratorContract:
         assert request["declarations"] == ["name"]
         assert "step_text" not in request  # the raw-sentence slot is gone from the port
 
+    def test_generate_request_carries_the_prepared_dynamics(self, tmp_path: Path) -> None:
+        provider = StubProvider([DYNAMICS_CODE])  # the candidate reads the declared input — the gate demands it
+        fixture = GeneratorFixture(tmp_path, provider)
+        dynamics = [DynamicBinding(name="otp", source="vars")]
+        prepared = PreparedStep(
+            addressing_text="fill the code {% dynamic vars.otp %}",
+            instruction="fill the code <dynamic:vars.otp>",
+            inputs={"otp": "111", "mode": "fast"},
+            dynamics=dynamics,
+        )
+
+        fixture.generator.generate(
+            StepIdentity(
+                cache_key="login-flow",
+                step_type="action",
+                normalized_text=normalize_step_text("fill the code {% dynamic vars.otp %}"),
+            ),
+            prepared,
+            "action",
+            [],
+            None,
+            FakePage(),
+            [],
+            fixture.window,
+            fixture.memory,
+        )
+
+        request = provider.calls[0]
+        assert request["dynamics"] == dynamics  # the render product's bindings ride every request
+        assert request["dynamics"] == prepared.dynamics
+        assert request["inputs"] == {"otp": "111", "mode": "fast"}  # beside inputs and declarations
+        assert request["declarations"] == []
+
     def test_memory_is_the_last_parameter_of_both_loops(self) -> None:
         generate_last = list(inspect.signature(StepGenerator.generate).parameters.values())[-1]
         regenerate_last = list(inspect.signature(StepGenerator.regenerate).parameters.values())[-1]
@@ -549,6 +585,38 @@ class TestStepGeneratorStructure:
 
         assert len(provider.compliance_calls) == 1  # the gate ran on the green candidate
         assert provider.compliance_calls[0]["structure"] == '- button "Войти" -> #login (id)'  # the very registry
+
+    def test_generation_request_carries_dynamics_through_the_generator(self, tmp_path: Path) -> None:
+        """The engine-side threading: the render product's dynamics ride the recorded provider call."""
+        provider = StubProvider([DYNAMICS_CODE])  # the candidate reads the declared input — the gate demands it
+        fixture = GeneratorFixture(tmp_path, provider)
+        dynamics = [DynamicBinding(name="otp", source="vars")]
+        prepared = PreparedStep(
+            addressing_text="fill the code {% dynamic vars.otp %}",
+            instruction="fill the code <dynamic:vars.otp>",
+            inputs={"otp": "111"},
+            dynamics=dynamics,
+        )
+
+        fixture.generator.generate(
+            StepIdentity(
+                cache_key="login-flow",
+                step_type="action",
+                normalized_text=normalize_step_text("fill the code {% dynamic vars.otp %}"),
+            ),
+            prepared,
+            "action",
+            [],
+            None,
+            FakePage(),
+            [],
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert len(provider.calls) == 1
+        assert provider.calls[0]["dynamics"] == dynamics  # the engine threads prepared.dynamics, not None
+        assert provider.calls[0]["dynamics"] is prepared.dynamics  # the render product's own list
 
 
 class TestStepGeneratorLogic:
@@ -1721,6 +1789,44 @@ class TestStepGeneratorLogic:
         assert fixture.budgets.try_generation(identity) is False  # exactly one generation attempt spent
         assert fixture.budgets.try_healing(identity) is True  # the healing pool untouched
 
+    def test_settle_retries_resolve_the_dynamic_value_anew_per_execution(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Every settle re-execution of one candidate re-resolves the callable — the failing runs see old values."""
+        provider = StubProvider([DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider, limits=(1, 2))
+        identity = StepIdentity(
+            cache_key="login-flow", step_type="action", normalized_text="fill {% dynamic vars.otp %}"
+        )
+        page = FlakyPlaywrightPage(failures=2)
+        values: list[str] = []
+
+        def otp() -> str:
+            values.append(f"v{len(values)}")
+            return values[-1]
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            step = fixture.generator.generate(
+                identity,
+                PreparedStep(
+                    addressing_text="fill {% dynamic vars.otp %}",
+                    instruction="fill <dynamic:vars.otp>",
+                    inputs={"otp": otp},
+                    dynamics=[DynamicBinding(name="otp", source="vars")],
+                ),
+                "action",
+                [],
+                None,
+                page,
+                [],
+                SettleWindow(10.0, 0),
+                StepMemory(),
+            )
+
+        assert step.code == DYNAMICS_CODE
+        assert values == ["v0", "v1", "v2"]  # one resolution per execution — two failed, one green
+        assert ("goto", "https://example.com/otp-v2") in page.calls  # the green execution read its own fresh value
+
     def test_generate_first_refusal_without_candidate(self, tmp_path: Path) -> None:
         provider = StubProvider([], verdict=ROT_VERDICT)
         fixture = GeneratorFixture(tmp_path, provider, limits=(1, 2))
@@ -1999,6 +2105,65 @@ class TestStepGeneratorAttemptHistory:
 class TestStepGeneratorPreflight:
     """Logic tests: the deterministic pre-flight gate of every candidate-execution site."""
 
+    def test_generate_blocks_a_candidate_that_ignores_a_declared_dynamic_input(self, tmp_path: Path) -> None:
+        provider = StubProvider([WORKING_CODE, DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        history: list[StepAttempt] = []
+
+        step = fixture.generator.generate(
+            StepIdentity(
+                cache_key="login-flow",
+                step_type="action",
+                normalized_text=normalize_step_text("enter {% dynamic vars.otp %}"),
+            ),
+            PreparedStep(
+                addressing_text="enter {% dynamic vars.otp %}",
+                instruction="enter <dynamic:vars.otp>",
+                inputs={"otp": "111"},
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+            ),
+            "action",
+            [],
+            None,
+            FakePage(),
+            history,
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert step.code == DYNAMICS_CODE
+        assert history[0].outcome == OUTCOME_PREFLIGHT_BLOCKED
+        assert history[0].error == (
+            "preflight violation: the dynamic input 'vars.otp' is never read — read it as DYNAMICS[\"vars.otp\"]"
+        )
+        assert provider.calls[1]["attempt_history"] == [history[0].render()]  # the retry carries the violation
+        assert len(provider.compliance_calls) == 1  # only the reading candidate reached the gate
+
+    def test_generate_blocks_a_candidate_that_names_dynamics_without_a_declaration(self, tmp_path: Path) -> None:
+        """A step without dynamic references never names DYNAMICS — a candidate that does is blocked."""
+        provider = StubProvider([DYNAMICS_CODE, WORKING_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        history: list[StepAttempt] = []
+
+        step = fixture.generator.generate(
+            make_identity(),
+            PreparedStep(addressing_text="открыть страницу", instruction="open the page"),
+            "action",
+            [],
+            None,
+            FakePage(),
+            history,
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert step.code == WORKING_CODE
+        assert history[0].outcome == OUTCOME_PREFLIGHT_BLOCKED
+        assert history[0].error == (
+            "preflight violation: the step declares no dynamic inputs — the code must not name DYNAMICS"
+        )
+        assert history[0].url_before == history[0].url_after  # the blocked candidate never executed
+
     def test_generate_blocks_a_syntax_error_candidate_without_execution(self, tmp_path: Path) -> None:
         provider = StubProvider([SYNTAX_BROKEN_CODE, WORKING_CODE])
         fixture = GeneratorFixture(tmp_path, provider)
@@ -2103,6 +2268,46 @@ class TestStepGeneratorPreflight:
         assert provider.calls[1]["attempt_history"] == [anchored[0].render(), anchored[1].render()]
         assert provider.calls[1]["recommendation"] == "use an id locator"
 
+    def test_regenerate_blocks_a_candidate_that_ignores_a_declared_dynamic_input(self, tmp_path: Path) -> None:
+        """The healing loop gates every candidate against the render product's declaration."""
+        provider = StubProvider([WORKING_CODE, DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        anchored = make_anchored_history()
+        page = FakePage()
+
+        step = fixture.generator.regenerate(
+            StepIdentity(
+                cache_key="login-flow",
+                step_type="action",
+                normalized_text=normalize_step_text("fill the code {% dynamic vars.otp %}"),
+            ),
+            PreparedStep(
+                addressing_text="fill the code {% dynamic vars.otp %}",
+                instruction="fill the code <dynamic:vars.otp>",
+                inputs={"otp": "111"},
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+            ),
+            "action",
+            [],
+            None,
+            page,
+            anchored,
+            "read the declared input",
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert step.code == DYNAMICS_CODE
+        assert anchored[0].outcome == OUTCOME_ORIGINAL  # the anchor stays untouched
+        assert anchored[1].outcome == OUTCOME_PREFLIGHT_BLOCKED
+        assert anchored[1].error == (
+            "preflight violation: the dynamic input 'vars.otp' is never read — read it as DYNAMICS[\"vars.otp\"]"
+        )
+        assert anchored[1].url_before == anchored[1].url_after  # never executed
+        assert provider.calls[1]["attempt_history"] == [anchored[0].render(), anchored[1].render()]
+        assert len(provider.compliance_calls) == 1  # only the reading candidate reached the gate
+        assert ("goto", "https://example.com/otp-111") in page.calls  # the healed candidate resolved its value
+
     def test_funded_regeneration_preflight_violation_is_a_candidate_failure(self, tmp_path: Path) -> None:
         """A preflight-blocked funded candidate repeats the failure: terminal, the reason colon-free."""
         provider = StubProvider(
@@ -2137,6 +2342,55 @@ class TestStepGeneratorPreflight:
         assert history[-1].outcome == OUTCOME_PREFLIGHT_BLOCKED
         assert len(provider.calls) == 2  # the failed check + the one funded regeneration
         assert len(provider.classify_step_failure_calls) == 2  # the entry verdict + the final terminal-kind one
+
+    def test_funded_regeneration_blocks_a_candidate_that_ignores_a_declared_dynamic_input(self, tmp_path: Path) -> None:
+        """The declaration violation of a funded candidate is a candidate failure — terminal, colon-free."""
+        reading_check_code = (  # reads the declared input — its check fails on the scripted page
+            'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_text(DYNAMICS["vars.otp"]).expect_visible()\n'
+        )
+        provider = StubProvider(
+            [reading_check_code, WORKING_CODE],
+            verdict=FailureClassification(
+                category="rot",
+                explanation="the button was renamed",
+                recommendation="retry with an id locator",
+            ),
+        )
+        fixture = GeneratorFixture(tmp_path, provider)
+        page = FakePage(assertion_message="button is hidden")
+        history: list[StepAttempt] = []
+
+        with pytest.raises(IncurableStepError) as excinfo:
+            fixture.generator.generate(
+                StepIdentity(
+                    cache_key="login-flow",
+                    step_type="action",
+                    normalized_text=normalize_step_text("fill the code {% dynamic vars.otp %}"),
+                ),
+                PreparedStep(
+                    addressing_text="fill the code {% dynamic vars.otp %}",
+                    instruction="fill the code <dynamic:vars.otp>",
+                    inputs={"otp": "111"},
+                    dynamics=[DynamicBinding(name="otp", source="vars")],
+                ),
+                "action",
+                [],
+                None,
+                page,
+                history,
+                fixture.window,
+                fixture.memory,
+            )
+
+        assert excinfo.value.reason.startswith("candidate failed — preflight violation")
+        assert ":" not in excinfo.value.reason  # the first-line contract — colons sanitized
+        assert excinfo.value.code == WORKING_CODE
+        assert "the dynamic input 'vars.otp' is never read" in excinfo.value.error
+        assert history[-1].outcome == OUTCOME_PREFLIGHT_BLOCKED
+        assert history[-1].url_before == history[-1].url_after  # the blocked candidate never executed
+        assert len(provider.calls) == 2  # the failed check + the one funded regeneration
+        assert len(provider.classify_step_failure_calls) == 2  # the entry verdict + the final terminal-kind one
+        assert ("goto", "https://example.com") not in page.calls  # only the failed check ever executed
 
 
 class TestStepGeneratorStandingProhibition:
@@ -2408,6 +2662,47 @@ class TestStepGeneratorTimingRecords:
         assert not [event for event, _payload in fixture.recorder.events if event.startswith("generation_request")]
         assert not [event for event, _payload in fixture.recorder.events if event.startswith("step_execution")]
 
+    def test_inputs_line_renders_dynamic_marker(self, tmp_path: Path, caplog) -> None:
+        """The inputs observability renders a dynamic name as ``name = <dynamic>`` — never its value."""
+        provider = StubProvider([WORKING_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        prepared = PreparedStep(
+            addressing_text="fill the code {% dynamic vars.otp %}",
+            instruction="fill the code <dynamic:vars.otp>",
+            inputs={"mode": "fast", "otp": "s3cret"},  # insertion order — mode first, the dynamic last
+            dynamics=[DynamicBinding(name="otp", source="vars")],
+        )
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            fixture.generator._timed_settle(WORKING_CODE, FakePage(), fixture.window, prepared, 1, fixture.memory)
+
+        inputs_records = [record for record in caplog.records if getattr(record, "event", None) == "step_inputs"]
+        assert len(inputs_records) == 1
+        assert inputs_records[0].getMessage() == "inputs: mode = 'fast', otp = <dynamic>"
+        assert inputs_records[0].inputs == {"mode": "fast", "otp": "<dynamic>"}
+        assert not [record for record in caplog.records if "s3cret" in record.getMessage()]  # value hygiene
+        assert "s3cret" not in inputs_records[0].inputs.values()
+
+    def test_inputs_line_keeps_a_same_named_static_input_of_a_memory_binding(self, tmp_path: Path, caplog) -> None:
+        """A memory binding hides no call input — only a dynamic call input renders as ``<dynamic>``."""
+        provider = StubProvider([WORKING_CODE])
+        fixture = GeneratorFixture(tmp_path, provider)
+        prepared = PreparedStep(
+            addressing_text="open the item {% dynamic item %} for {{ vars.mode }}",
+            instruction="open the item <dynamic:item> for fast",
+            inputs={"item": "Book", "mode": "fast"},  # the capture name and the static input share a name
+            dynamics=[DynamicBinding(name="item", source="memory")],
+        )
+        fixture.memory.publish({"item": "Book"})  # the capture the memory binding resolves
+
+        with caplog.at_level(logging.INFO, logger="prettyplay"):
+            fixture.generator._timed_settle(WORKING_CODE, FakePage(), fixture.window, prepared, 1, fixture.memory)
+
+        inputs_records = [record for record in caplog.records if getattr(record, "event", None) == "step_inputs"]
+        assert len(inputs_records) == 1
+        assert inputs_records[0].getMessage() == "inputs: item = 'Book', mode = 'fast'"
+        assert inputs_records[0].inputs == {"item": "Book", "mode": "fast"}
+
     def test_a_failed_execution_still_writes_the_execution_record(self, tmp_path: Path, caplog) -> None:
         provider = StubProvider([TYPING_BROKEN_CODE, WORKING_CODE])
         fixture = GeneratorFixture(tmp_path, provider)
@@ -2525,6 +2820,40 @@ class TestStepGeneratorProbeTimeout:
         )
 
         assert page.calls == [("structure_registry",), ("aria_snapshot",), ("goto", "https://example.com")]
+
+    def test_dynamic_candidate_runs_under_the_probe_bound_and_resolves_its_value(self, tmp_path: Path) -> None:
+        """The run closure carries the probe keywords and the dynamic channel together — neither drops the other."""
+        provider = StubProvider([DYNAMICS_CODE])
+        fixture = GeneratorFixture(tmp_path, provider, probe_timeout=8)
+        page = FakePage()
+
+        def otp() -> str:
+            return "111"
+
+        identity = StepIdentity(
+            cache_key="login-flow", step_type="action", normalized_text="fill {% dynamic vars.otp %}"
+        )
+
+        fixture.generator.generate(
+            identity,
+            PreparedStep(
+                addressing_text="fill {% dynamic vars.otp %}",
+                instruction="fill <dynamic:vars.otp>",  # the real render of the addressing text above
+                inputs={"otp": otp},
+                dynamics=[DynamicBinding(name="otp", source="vars")],
+            ),
+            "action",
+            [],
+            None,
+            page,
+            [],
+            fixture.window,
+            fixture.memory,
+        )
+
+        assert ("set_default_timeout", 8000.0) in page.calls  # the probe bound set before the step call
+        assert ("set_default_timeout", 30_000.0) in page.calls  # the configured baseline restored
+        assert ("goto", "https://example.com/otp-111") in page.calls  # the execution resolved the callable
 
 
 class TestStepGeneratorComplianceGate:
@@ -3282,6 +3611,27 @@ class TestPromptConstants:
             "each record carries the attempt outcome, the URL before -> after line, "
             "the complete candidate code and the complete error" in SYSTEM_PROMPT
         )
+
+    def test_system_prompt_carries_the_dynamics_input_and_the_key_read_rule(self) -> None:
+        """The dynamics rule of the mirror: the code reads each value through the key of its DYNAMICS line."""
+        # the DYNAMICS input line sits right after the RESULTS input line, before PREVIOUS STEPS
+        results_input = SYSTEM_PROMPT.index("- RESULTS: the declared result names")
+        dynamics_input = SYSTEM_PROMPT.index("- DYNAMICS: the dynamic references of the step")
+        previous_input = SYSTEM_PROMPT.index("- PREVIOUS STEPS: the sentences of the previous steps")
+        assert results_input < dynamics_input < previous_input
+        assert "one line per key with its source and the" in SYSTEM_PROMPT  # the line is keyed, never named
+        # the code form of a dynamic step — the module-level dict read through the key
+        assert (
+            "with DYNAMICS: the code defines the module-level `DYNAMICS = {}` dict and reads each dynamic\n"
+            '  value through `DYNAMICS["key"]` at its point of use'
+        ) in SYSTEM_PROMPT
+        # the read rule — the key of the DYNAMICS line is the key of the STEP placeholder
+        assert (
+            'read it through `DYNAMICS["key"]` with the key of its DYNAMICS line, exactly where the step\n'
+            "  uses it; the STEP sentence marks the position with the `<dynamic:KEY>` placeholder carrying\n"
+            "  the same key"
+        ) in SYSTEM_PROMPT
+        assert "<dynamic:NAME>" not in SYSTEM_PROMPT  # the placeholder carries the key, never the bare name
 
     def test_system_prompt_carries_the_new_input_lines_and_rule(self) -> None:
         history_input = SYSTEM_PROMPT.index("- HISTORY: the verbatim record")

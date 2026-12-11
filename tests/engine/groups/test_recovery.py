@@ -13,8 +13,8 @@ from prettyplay.engine import StepAttempt, StepGenerator
 from prettyplay.engine.attempts import OUTCOME_ORIGINAL
 from prettyplay.engine.groups import GroupRecovery, GroupStepOutcome
 from prettyplay.engine.polling import SettleWindow
-from prettyplay.engine.renderer import PreparedStep, StepMemory
-from prettyplay.failures import IncurableStepError, LLMUnavailableError, ProductDefectError
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep, StepMemory
+from prettyplay.failures import IncurableStepError, LLMUnavailableError, PrettyplayError, ProductDefectError
 from prettyplay.llm import GroupFailureClassification, ScenarioStep
 from prettyplay.reporting import StepHooks, StepReporter
 
@@ -745,6 +745,99 @@ class TestGroupRecoveryRowReRender:
         assert regenerate_identity.step_type == "action"
         assert regenerate_identity.filename != stale_identity.filename  # a new address, no stale replay
         assert fixture.budgets.refresh_calls == [regenerate_identity]  # once, under the fresh identity
+
+    def test_row_regeneration_carries_dynamics(self, tmp_path: Path) -> None:
+        """The row's fresh re-render threads its dynamic bindings into the regeneration.
+
+        The trace sentence carries ``{% dynamic item %}`` and the current
+        memory holds ``item``: the regeneration receives the fresh render's
+        bindings on ``prepared.dynamics``, and the fresh identity derives
+        from the fresh addressing text — the tag verbatim, value-independent.
+        """
+        template = "Open the item named {% dynamic item %}"
+        recorded_instruction = "Open the item named <dynamic:item>"  # recorded at the step's execution
+        traces = [
+            _trace(FILL),
+            GroupStepOutcome(
+                sentence=template,
+                instruction=recorded_instruction,
+                step_type="action",
+                outcome="failed",
+                url_before="https://example.com/checkout",
+                url_after="https://example.com/checkout",
+                identity=_identity(recorded_instruction),
+            ),
+        ]
+        scenario = [ScenarioStep(sentence=FILL, instruction=FILL, group_prompt=GROUP_PROMPT)]
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        provider = RecoveryProvider(verdicts=[_verdict(earliest_step=recorded_instruction)])
+        generator = FakeGenerator([_cached(recorded_instruction)])
+        fixture = RecoveryFixture(tmp_path, provider, generator)
+
+        fixture.recovery.recover(
+            GROUP_PROMPT,
+            traces,
+            PreparedStep(instruction=recorded_instruction),
+            "action",
+            scenario,
+            _identity(recorded_instruction),
+            [_attempt()],
+            FakePage(),
+            SettleWindow(None, 0),
+            memory,
+        )
+
+        assert len(generator.calls) == 1  # the row is the dynamic step alone
+        recorded = generator.calls[0]["prepared"]
+        assert isinstance(recorded, PreparedStep)
+        assert recorded.dynamics == [DynamicBinding(name="item", source="memory", shape="str")]  # fresh
+        regenerate_identity = generator.calls[0]["identity"]
+        assert isinstance(regenerate_identity, StepIdentity)
+        # the fresh identity derives from the fresh addressing text — the tag verbatim, never the value
+        assert regenerate_identity.normalized_text == "Open the item named {% dynamic item %}"
+
+    def test_row_re_render_unpublished_capture_fails_as_that_steps_failure(self, tmp_path: Path) -> None:
+        """A row step whose capture the current memory no longer holds fails as its own loud error.
+
+        The fresh memory lacks ``item``; the row re-render of the sentence
+        referencing ``{% dynamic item %}`` raises the authoring error naming
+        the reference — that step's failure, never silently skipped and never
+        a group-level swallow into a verdict.
+        """
+        template = "Open the item named {% dynamic item %}"
+        recorded_instruction = "Open the item named <dynamic:item>"
+        traces = [
+            GroupStepOutcome(
+                sentence=template,
+                instruction=recorded_instruction,
+                step_type="action",
+                outcome="failed",
+                url_before="https://example.com/checkout",
+                url_after="https://example.com/checkout",
+                identity=_identity(recorded_instruction),
+            ),
+        ]
+        provider = RecoveryProvider(verdicts=[_verdict(earliest_step=recorded_instruction)])
+        generator = FakeGenerator([])  # never reached — the re-render fails before any regeneration
+        fixture = RecoveryFixture(tmp_path, provider, generator)
+
+        with pytest.raises(PrettyplayError) as raised:
+            fixture.recovery.recover(
+                GROUP_PROMPT,
+                traces,
+                PreparedStep(instruction=recorded_instruction),
+                "action",
+                [],
+                _identity(recorded_instruction),
+                [_attempt()],
+                FakePage(),
+                SettleWindow(None, 0),
+                StepMemory(),  # the fresh memory no longer guarantees the capture
+            )
+
+        assert "the dynamic reference 'item'" in str(raised.value)  # names the reference and its source
+        assert generator.calls == []  # no regeneration ever ran — the row died at its own re-render
 
     def test_recovery_row_readdresses_under_group_scope(self, tmp_path: Path) -> None:
         """A scoped group's rows re-address under the group's scope.
