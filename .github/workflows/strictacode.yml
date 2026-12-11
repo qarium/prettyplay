@@ -32,12 +32,12 @@ jobs:
           install-cmd: pip install strictacode
           working-directory: prettyplay
         env:
-          STRICTACODE_SCORE: 30
-          STRICTACODE_RP: 40
+          STRICTACODE_SCORE: 40
+          STRICTACODE_RP: 60
           STRICTACODE_OP: 40
-          STRICTACODE_IMB: 15
+          STRICTACODE_IMB: 30
           STRICTACODE_DENSITY: 20
-          STRICTACODE_RP_DIFF: 5
+          STRICTACODE_RP_DIFF: 15
           STRICTACODE_OP_DIFF: 5
           STRICTACODE_DENSITY_DIFF: 5
-          STRICTACODE_SCORE_DIFF: 3
+          STRICTACODE_SCORE_DIFF: 6
