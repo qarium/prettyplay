@@ -145,7 +145,7 @@ class OpenAIProvider(LLMProvider):
                 order; non-empty — rendered as the DYNAMICS block
                 immediately after the RESULTS block (after the INPUTS block
                 when no declarations), one line per binding naming the
-                source phrase, the value shape and the ``DYNAMICS["name"]`` access form,
+                source phrase, the value shape and the ``DYNAMICS["key"]`` access form,
                 identically to the anthropic implementation; the INPUTS
                 block carries the static bindings only — the builders never
                 render a resolved value; empty — no block, the
@@ -432,7 +432,7 @@ class OpenAIProvider(LLMProvider):
                 immediately after the RESULTS block (after the INPUTS block
                 when no declarations) and before the ATTEMPT HISTORY block,
                 one line per binding naming the source phrase and the
-                ``DYNAMICS["name"]`` access form, identically to the
+                ``DYNAMICS["key"]`` access form, identically to the
                 anthropic implementation; the INPUTS block carries the
                 static bindings only — the builders never render a resolved
                 value; empty — no block, the request byte-identical to

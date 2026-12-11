@@ -73,7 +73,7 @@ class LLMProvider:
                 as the DYNAMICS block immediately after the RESULTS block
                 (after the INPUTS block when no declarations), one line per
                 binding naming the source phrase, the value shape and the
-                ``DYNAMICS["name"]`` access form, identically in both; the
+                ``DYNAMICS["key"]`` access form, identically in both; the
                 INPUTS block carries the static bindings only — the
                 builders never render a resolved value; empty — no block,
                 the request byte-identical to the dynamics-free form.
@@ -265,7 +265,7 @@ class LLMProvider:
                 as the DYNAMICS block immediately after the RESULTS block
                 (after the INPUTS block when no declarations) and before
                 the ATTEMPT HISTORY block, one line per binding naming the
-                source phrase, the value shape and the ``DYNAMICS["name"]`` access form,
+                source phrase, the value shape and the ``DYNAMICS["key"]`` access form,
                 identically in both; the INPUTS block carries the static
                 bindings only — the builders never render a resolved value;
                 empty — no block, the request byte-identical to

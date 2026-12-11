@@ -49,7 +49,7 @@ verbatim (`Save the title into {% var title %}`, `Fill {% dynamic vars.otp %}`):
 the same text the cache identity
 addresses by, destination markers included. The LLM request STEP block
 alone carries the instruction with the capture tags stripped and the dynamic
-positions marked as `<dynamic:NAME>` placeholders — its RESULTS
+positions marked as `<dynamic:KEY>` placeholders — its RESULTS
 block declares the destinations, its DYNAMICS block the runtime references.
 A step whose template never rendered (an
 authoring error) carries the authored template — the only layer that

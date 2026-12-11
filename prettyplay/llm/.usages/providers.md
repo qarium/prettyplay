@@ -56,9 +56,10 @@ Input-bindings and result-declarations parity: a non-empty inputs mapping render
 
 Dynamics parity: a generation or compliance request with a non-empty dynamics list renders it as
 its own DYNAMICS block immediately after the RESULTS block (after the INPUTS block when no
-results are declared) — one line per binding: the name, the source (a call input resolved fresh
-at every execution, or a memory capture), the shape of the value in parentheses and the code-access
-form DYNAMICS["name"]. The INPUTS
+results are declared) — one line per binding: the key (vars. plus the input name for a call input,
+the capture name for a memory reference), the source (a call input resolved fresh at every execution,
+or a memory capture), the shape of the value in parentheses and the code-access form DYNAMICS["key"].
+The INPUTS
 block renders the static bindings only — every dynamic call input is excluded from it and lives in the
 DYNAMICS block alone (a memory-source binding excludes nothing: a same-named static input keeps its
 line); the stringified value form of a static binding stays as it was. The builders never render a

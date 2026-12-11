@@ -60,7 +60,7 @@ Local commands answer without the LLM:
 
 Every other line is guidance: one regeneration request carrying the step
 type, the prepared instruction — the render product with the current values
-embedded, dynamic positions marked as `<dynamic:NAME>` placeholders, and the
+embedded, dynamic positions marked as `<dynamic:KEY>` placeholders, and the
 capture declarations (`INPUTS` with the static bindings only, `RESULTS` and
 `DYNAMICS` blocks) — the packaged
 Playwright skill, a `USER GUIDANCE` block, the fresh page URL

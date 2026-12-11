@@ -56,11 +56,11 @@ prepared = render_step(
     memory=memory,  # item published by an earlier accepted step
     vars={"otp": fetch_otp},  # a callable: resolved at every execution, never here
 )
-prepared.instruction  # "open the item named <dynamic:item> and enter the code <dynamic:otp>"
+prepared.instruction  # "open the item named <dynamic:item> and enter the code <dynamic:vars.otp>"
 prepared.addressing_text  # "open the item named {% dynamic item %} and enter the code {% dynamic vars.otp %}"
 prepared.dynamics  # [DynamicBinding(name="item", source="memory", shape="str"),
 #  DynamicBinding(name="otp", source="vars", shape="callback")]
-prepared.dynamic_names  # ["item", "otp"] — the declaration the pre-flight gate checks the code against
+prepared.dynamic_names  # ["item", "vars.otp"] — the runtime keys the pre-flight gate checks the code against
 ```
 
 - The value never enters either text: the address never depends on it — one template, one
@@ -68,12 +68,14 @@ prepared.dynamic_names  # ["item", "otp"] — the declaration the pre-flight gat
 - Availability is checked at render against the same snapshot as `{{ }}`: an absent `vars`
   entry or an unpublished capture fails loudly naming the reference, before any code runs
 - A repeated reference to one name from the same source is allowed — a read, not a slot; valid in `expect` too
-- One name reached through both sources (`{% dynamic name %}` and `{% dynamic vars.name %}`) fails
-  loudly — the runtime channel keys by name alone, so the sources must not collide
+- Every binding carries a runtime key — `vars.` plus the name for a call input, the bare name
+  for a capture: the instruction placeholder `<dynamic:KEY>` and the `DYNAMICS` entry of the
+  step code share it, so one name may be reached through both sources
+  (`{% dynamic name %}` and `{% dynamic vars.name %}`) in one step
 - `vars` values may be of any type; a callable is never called by the renderer — the executor
   resolves it at every execution and writes the value into the `DYNAMICS` dict of the step code
 - The bindings list is the render-time contract: engines render it as the request DYNAMICS
-  block (names, sources, value shapes, access forms — never values) and the executor resolves
+  block (keys, sources, value shapes, access forms — never values) and the executor resolves
   it per execution
 - Every binding carries the shape of its value as seen at render — a type name, `dict` with
   its string key names, `list`, `None` or `callback` — metadata, never a value
@@ -90,7 +92,6 @@ Raised as the loud actionable `PrettyplayError` before any step-code execution. 
 - a capture declaration in an assertion step
 - a dynamic tag of the wrong grammar shape — a non-identifier name, an attribute chain, a literal
 - a dynamic reference to an unavailable name — an absent vars entry, an unpublished capture
-- a dynamic name reached through both sources
 
 ## Literal Jinja in a sentence
 

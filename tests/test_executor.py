@@ -31,7 +31,7 @@ CACHED_CODE = "def step(page) -> None:\n    page.goto('https://example.com')\n"
 BROKEN_CODE = "def step(page) -> None:\n    page.get_by_role('button', name='Войти').click()\n"
 CAPTURING_CODE = 'def step(page):\n    return {"name": "Dune"}\n'
 BLANK_CODE = 'def step(page):\n    return {"name": ""}\n'
-DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["otp"])\n'
+DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["vars.otp"])\n'
 TEMPLATE_STEP = "Read {{ kind }} into {% var name %}"
 READY_STEP = "Read novel into {% var name %}"  # the same sentence rendered — the value embedded, the capture tag kept
 
@@ -1359,7 +1359,8 @@ class TestStepExecutorRenderAndMemory:
         fixture = ExecutorFixture(tmp_path, generator, RecordingHealer())
         sentence = "open the otp page {% dynamic vars.otp %}"
         code = (
-            'DYNAMICS = {}\n\ndef step(page) -> None:\n    page.goto("https://example.com/?otp=" + DYNAMICS["otp"])\n'
+            "DYNAMICS = {}\n\ndef step(page) -> None:\n"
+            '    page.goto("https://example.com/?otp=" + DYNAMICS["vars.otp"])\n'
         )
         seed_cached_step(fixture, sentence, code=code, vars={"otp": "111"})  # one entry — the tag stays verbatim
 

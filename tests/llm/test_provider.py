@@ -642,7 +642,7 @@ class TestDynamicsRequestHygiene:
             provider.generate_step_code(
                 prompt="p",
                 user_instructions="",
-                instruction="enter <dynamic:otp> for mode fast",
+                instruction="enter <dynamic:vars.otp> for mode fast",
                 step_type="action",
                 previous_steps=[],
                 group_prompt=None,
@@ -662,7 +662,7 @@ class TestDynamicsRequestHygiene:
         text = requests[0]["messages"][-1]["content"]
         assert "INPUTS:\nmode = fast" in text  # the static binding alone renders
         assert "s3cret" not in text  # the resolved value never reaches the request
-        assert '- otp — a call input resolved fresh at every execution; read it as DYNAMICS["otp"]' in text
+        assert '- vars.otp — a call input resolved fresh at every execution; read it as DYNAMICS["vars.otp"]' in text
         assert text.index("STEP:\n") < text.index("INPUTS:") < text.index("DYNAMICS:")  # the fixed order
 
     def test_all_dynamic_inputs_omit_the_inputs_block(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -675,7 +675,7 @@ class TestDynamicsRequestHygiene:
             provider.generate_step_code(
                 prompt="p",
                 user_instructions="",
-                instruction="enter <dynamic:otp>",
+                instruction="enter <dynamic:vars.otp>",
                 step_type="action",
                 previous_steps=[],
                 group_prompt=None,
@@ -713,7 +713,7 @@ class TestDynamicsRequestHygiene:
                 provider.generate_step_code(
                     prompt="p",
                     user_instructions="",
-                    instruction="open <dynamic:item> paying <dynamic:otp>",
+                    instruction="open <dynamic:item> paying <dynamic:vars.otp>",
                     step_type="action",
                     previous_steps=[],
                     group_prompt=None,
@@ -741,7 +741,8 @@ class TestDynamicsRequestHygiene:
         for text in texts:
             assert text.index("RESULTS:") < text.index("DYNAMICS:") < text.index("PREVIOUS STEPS:")
             assert (
-                '- otp — a call input resolved fresh at every execution (callback); read it as DYNAMICS["otp"]'
+                "- vars.otp — a call input resolved fresh at every execution (callback); "
+                'read it as DYNAMICS["vars.otp"]'
             ) in text  # the shape rides the line identically in both providers
             assert '- item — a memory capture (str); read it as DYNAMICS["item"]' in text
             assert "s3cret" not in text

@@ -261,7 +261,7 @@ class TestResolveDynamicsLogic:
 
         values = resolve_dynamics(bindings, {"otp": "111"}, memory)
 
-        assert values == {"otp": "111", "item": "Book"}
+        assert values == {"vars.otp": "111", "item": "Book"}  # the call input under its qualified key
 
     def test_callable_vars_value_fires_and_keeps_its_result(self) -> None:
         def fetch_otp() -> str:
@@ -269,7 +269,19 @@ class TestResolveDynamicsLogic:
 
         values = resolve_dynamics([DynamicBinding(name="otp", source="vars")], {"otp": fetch_otp}, StepMemory())
 
-        assert values == {"otp": "111"}
+        assert values == {"vars.otp": "111"}
+
+    def test_one_name_from_two_sources_resolves_through_two_keys(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+        bindings = [
+            DynamicBinding(name="item", source="memory"),
+            DynamicBinding(name="item", source="vars"),
+        ]
+
+        values = resolve_dynamics(bindings, {"item": "token"}, memory)
+
+        assert values == {"item": "Book", "vars.item": "token"}  # the capture and the call input of one name
 
     def test_resolve_dynamics_missing_vars_name_raises_loudly(self) -> None:
         with pytest.raises(PrettyplayError) as excinfo:
@@ -315,7 +327,7 @@ class TestRunStepCodeDynamics:
             fires += 1
             return values.pop(0) if values else "x"
 
-        code = 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n'
+        code = 'def step(page):\n    return {"otp": DYNAMICS["vars.otp"]}\n'
         run_closure = partial(
             run_step_code,
             code,
@@ -346,7 +358,7 @@ class TestRunStepCodeDynamics:
         assert second == "Tome"  # a republished capture is what the subsequent execution observes
 
     def test_non_string_dynamic_keeps_native_type(self) -> None:
-        code = 'def step(page):\n    return {"t": type(DYNAMICS["total"]).__name__}\n'
+        code = 'def step(page):\n    return {"t": type(DYNAMICS["vars.total"]).__name__}\n'
 
         result = run_step_code(
             code, RecordingHandle(), dynamics=[DynamicBinding(name="total", source="vars")], vars={"total": 199.95}
@@ -362,7 +374,7 @@ class TestRunStepCodeDynamics:
 
         with pytest.raises(PrettyplayError) as excinfo:
             run_step_code(
-                'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n',
+                'def step(page):\n    return {"otp": DYNAMICS["vars.otp"]}\n',
                 handle,
                 dynamics=[DynamicBinding(name="otp", source="vars")],
                 vars={"otp": boom},
@@ -385,13 +397,35 @@ class TestRunStepCodeDynamics:
         )
 
     def test_dynamics_dict_created_when_code_defines_none(self) -> None:
-        code = 'def step(page):\n    return {"otp": DYNAMICS["otp"]}\n'
+        code = 'def step(page):\n    return {"otp": DYNAMICS["vars.otp"]}\n'
 
         result = run_step_code(
             code, RecordingHandle(), dynamics=[DynamicBinding(name="otp", source="vars")], vars={"otp": "111"}
         )
 
         assert result == {"otp": "111"}  # the executor created and bound the dict the code never defined
+
+    def test_the_module_dict_holds_exactly_the_declared_keys(self) -> None:
+        """A call input occupies its qualified key alone — the bare name is never aliased."""
+        code = (
+            "DYNAMICS = {}\n"
+            "def step(page):\n"
+            '    return {"keys": sorted(DYNAMICS), "input": DYNAMICS["vars.otp"], "bare": "otp" in DYNAMICS}\n'
+        )
+
+        result = run_step_code(
+            code, RecordingHandle(), dynamics=[DynamicBinding(name="otp", source="vars")], vars={"otp": "111"}
+        )
+
+        assert result == {"keys": ["vars.otp"], "input": "111", "bare": False}
+
+    def test_a_bare_read_of_a_qualified_declaration_raises_key_error(self) -> None:
+        code = 'DYNAMICS = {}\ndef step(page):\n    return DYNAMICS["otp"]\n'
+
+        with pytest.raises(KeyError):  # nothing is fabricated for a key the sentence did not declare
+            run_step_code(
+                code, RecordingHandle(), dynamics=[DynamicBinding(name="otp", source="vars")], vars={"otp": "111"}
+            )
 
     def test_no_dynamics_execution_is_byte_identical(self) -> None:
         handle = RecordingHandle()

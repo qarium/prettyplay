@@ -39,9 +39,10 @@ def check_step_code(code: str, *, dynamic_names: Collection[str] = ()) -> str | 
 
     Args:
         code: the complete candidate code fresh from the provider.
-        dynamic_names: the dynamic inputs the step sentence declares — the names
-            of its reached ``{% dynamic %}`` tags, in first-reach order; empty —
-            the step declares none and its code must not name ``DYNAMICS``.
+        dynamic_names: the dynamic inputs the step sentence declares — the
+            runtime keys of its reached ``{% dynamic %}`` tags, in first-reach
+            order; empty — the step declares none and its code must not name
+            ``DYNAMICS``.
 
     Returns:
         The violation text — the attempt record's error field; ``None`` —
@@ -215,13 +216,15 @@ def _dynamics_mismatch(tree: ast.Module, dynamic_names: Collection[str]) -> str 
 
     Args:
         tree: the parsed module of the candidate.
-        dynamic_names: the declared dynamic inputs of the step, in first-reach
-            order; empty — the step declares none.
+        dynamic_names: the declared dynamic inputs of the step as runtime keys,
+            in first-reach order — ``vars.`` plus the input name for a call
+            input, the capture name for a memory reference; empty — the step
+            declares none.
 
     Returns:
         The violation text of the first mismatch in source order; ``None`` — the
         code agrees with the declaration: every declared input is read as
-        ``DYNAMICS["name"]``, no other read form and no other name occurs, the one
+        ``DYNAMICS["key"]``, no other read form and no other name occurs, the one
         module-level ``DYNAMICS = {}`` definition stands and nothing else binds the
         name; a step without declarations never names ``DYNAMICS``.
     """

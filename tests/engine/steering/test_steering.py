@@ -531,7 +531,7 @@ class TestStepSteeringContract:
         steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
-            instruction="type the code <dynamic:otp>",
+            instruction="type the code <dynamic:vars.otp>",
             addressing_text="type the code {% dynamic vars.otp %}",
             inputs={"otp": "111"},
             dynamics=dynamics,
@@ -560,7 +560,7 @@ class TestStepSteeringContract:
         steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
-            instruction="type the code <dynamic:otp>",
+            instruction="type the code <dynamic:vars.otp>",
             addressing_text="type the code {% dynamic vars.otp %}",
             inputs={"otp": "111"},
             dynamics=dynamics,
@@ -655,17 +655,17 @@ class TestStepSteeringLogic:
     ) -> None:
         """A turn over a dynamic step resolves the current value inside the execution — never on a visible surface.
 
-        The candidate reads ``DYNAMICS["otp"]``: the green heal proves the resolved value landed
+        The candidate reads ``DYNAMICS["vars.otp"]``: the green heal proves the resolved value landed
         before the step call (a broken channel leaves the module dict empty — KeyError, red turn).
         """
         from prettyplay.engine.steering import StepSteering  # noqa: PLC0415 — cell facade check
 
-        dynamic_code = 'DYNAMICS = {}\ndef step(page) -> None:\n    assert DYNAMICS["otp"]\n'
+        dynamic_code = 'DYNAMICS = {}\ndef step(page) -> None:\n    assert DYNAMICS["vars.otp"]\n'
         provider = FakeProvider(answers=[dynamic_code])
         fixture = SteeringFixture(provider, tmp_path)
         steering = StepSteering(fixture.config, fixture.provider, fixture.cache, fixture.reporter)
         prepared = PreparedStep(
-            instruction="type the code <dynamic:otp>",
+            instruction="type the code <dynamic:vars.otp>",
             addressing_text="type the code {% dynamic vars.otp %}",
             inputs={"otp": "111"},
             dynamics=[DynamicBinding(name="otp", source="vars")],
@@ -677,15 +677,15 @@ class TestStepSteeringLogic:
                 _failure(), _identity_of(prepared), prepared, "action", [], None, FakePage(), [], StepMemory()
             )
 
-        assert healed is not None  # the turn ran green — DYNAMICS["otp"] resolved inside the execution
+        assert healed is not None  # the turn ran green — DYNAMICS["vars.otp"] resolved inside the execution
         assert healed.code == dynamic_code
 
         request = provider.calls[0]  # the request surface: the bindings ride, the value never composes text
         assert request["dynamics"] == [DynamicBinding(name="otp", source="vars")]
-        assert request["instruction"] == "type the code <dynamic:otp>"
+        assert request["instruction"] == "type the code <dynamic:vars.otp>"
 
         out = capsys.readouterr().out
-        assert "<dynamic:otp>" in out  # the banner shows the placeholder, not the value
+        assert "<dynamic:vars.otp>" in out  # the banner shows the placeholder, not the value
         assert "111" not in out  # the resolved value never reaches the dialog surface
         assert "111" not in caplog.text  # nor any log record of the turn
 

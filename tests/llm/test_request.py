@@ -366,7 +366,7 @@ class TestBuildComplianceFieldsDynamics:
     def test_compliance_request_carries_dynamics_block(self) -> None:
         text = build_compliance_fields(
             "i",
-            "enter <dynamic:code>",
+            "enter <dynamic:vars.code>",
             "action",
             {"code": "A1", "mode": "fast"},
             ["name"],
@@ -378,7 +378,7 @@ class TestBuildComplianceFieldsDynamics:
 
         assert "INPUTS:\nmode = fast" in text  # the dynamic call input filters out of the INPUTS block
         assert "A1" not in text  # the resolved value never reaches the request
-        assert '- code — a call input resolved fresh at every execution; read it as DYNAMICS["code"]' in text
+        assert '- vars.code — a call input resolved fresh at every execution; read it as DYNAMICS["vars.code"]' in text
         assert (
             text.index("STEP:")
             < text.index("INPUTS:")
@@ -404,10 +404,36 @@ class TestBuildComplianceFieldsDynamics:
         assert "INPUTS:\nitem = Book\nmode = fast" in text  # the static input stays — a capture is no call input
         assert '- item — a memory capture; read it as DYNAMICS["item"]' in text
 
+    def test_one_name_from_both_sources_renders_two_lines_with_two_keys(self) -> None:
+        """A capture and a call input of one name occupy two keys — the block names both."""
+        text = build_compliance_fields(
+            "i",
+            "open <dynamic:item> then type <dynamic:vars.item>",
+            "action",
+            {"item": "token", "mode": "fast"},
+            [],
+            [
+                DynamicBinding(name="item", source="memory", shape="str"),
+                DynamicBinding(name="item", source="vars", shape="callback"),
+            ],
+            [],
+            "",
+            STEP_CODE,
+        )
+
+        assert (
+            "DYNAMICS:\n"
+            '- item — a memory capture (str); read it as DYNAMICS["item"]\n'
+            "- vars.item — a call input resolved fresh at every execution (callback); "
+            'read it as DYNAMICS["vars.item"]'
+        ) in text
+        assert "INPUTS:\nmode = fast" in text  # the call input of that name left the INPUTS block
+        assert "token" not in text  # the resolved value never reaches the request
+
     def test_dynamics_block_carries_the_value_shape(self) -> None:
         text = build_compliance_fields(
             "i",
-            "enter <dynamic:account>",
+            "enter <dynamic:vars.account>",
             "action",
             {},
             [],
@@ -423,9 +449,10 @@ class TestBuildComplianceFieldsDynamics:
 
         assert (
             "DYNAMICS:\n"
-            '- otp — a call input resolved fresh at every execution (callback); read it as DYNAMICS["otp"]\n'
-            "- account — a call input resolved fresh at every execution (dict: login, password); "
-            'read it as DYNAMICS["account"]\n'
+            "- vars.otp — a call input resolved fresh at every execution (callback); "
+            'read it as DYNAMICS["vars.otp"]\n'
+            "- vars.account — a call input resolved fresh at every execution (dict: login, password); "
+            'read it as DYNAMICS["vars.account"]\n'
             '- item — a memory capture (str); read it as DYNAMICS["item"]'
         ) in text
 
@@ -436,7 +463,7 @@ class TestBuildFieldsTextDynamics:
     def test_generation_request_carries_the_dynamics_block_with_shapes(self) -> None:
         text = build_fields_text(
             "",
-            "enter <dynamic:otp> for the total <dynamic:total>",
+            "enter <dynamic:vars.otp> for the total <dynamic:vars.total>",
             "action",
             [],
             group_prompt=None,
@@ -460,8 +487,10 @@ class TestBuildFieldsTextDynamics:
         assert "199.95" not in text
         assert (
             "DYNAMICS:\n"
-            '- otp — a call input resolved fresh at every execution (callback); read it as DYNAMICS["otp"]\n'
-            '- total — a call input resolved fresh at every execution (float); read it as DYNAMICS["total"]'
+            "- vars.otp — a call input resolved fresh at every execution (callback); "
+            'read it as DYNAMICS["vars.otp"]\n'
+            "- vars.total — a call input resolved fresh at every execution (float); "
+            'read it as DYNAMICS["vars.total"]'
         ) in text
         assert text.index("STEP:") < text.index("INPUTS:") < text.index("DYNAMICS:") < text.index("PREVIOUS STEPS:")
 

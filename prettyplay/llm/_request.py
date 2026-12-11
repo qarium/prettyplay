@@ -543,8 +543,9 @@ def build_fields_text(  # noqa: PLR0913, PLR0917 — the parameters mirror the f
         dynamics: the dynamic bindings of the step, in first-reach order;
             non-empty — rendered as the DYNAMICS block immediately after
             the RESULTS block (after the INPUTS block when no
-            declarations), one line per binding naming the source phrase, the value shape
-            and the ``DYNAMICS["name"]`` access form; the INPUTS block
+            declarations), one line per binding naming the runtime key of the
+            reference, the source phrase, the value shape and the
+            ``DYNAMICS["key"]`` access form; the INPUTS block
             carries the static bindings only — the builders never render a
             resolved value; empty — no block, the request
             byte-identical to the dynamics-free form.
@@ -743,10 +744,11 @@ def build_compliance_fields(  # noqa: PLR0913, PLR0917 — the parameters mirror
             non-empty — rendered as the DYNAMICS block immediately after
             the RESULTS block (after the INPUTS block when no declarations)
             and before the ATTEMPT HISTORY block, one line per binding
-            naming the source phrase, the value shape and the ``DYNAMICS["name"]`` access
-            form; the INPUTS block carries the static bindings only — the
-            builders never render a resolved value; empty — no block, the
-            request byte-identical to the dynamics-free form.
+            naming the runtime key of the reference, the source phrase, the
+            value shape and the ``DYNAMICS["key"]`` access form; the INPUTS
+            block carries the static bindings only — the builders never
+            render a resolved value; empty — no block, the request
+            byte-identical to the dynamics-free form.
         attempt_history: the rendered per-step attempt records — the ground
             truth of what was already tried; non-empty — rendered as a
             separate ATTEMPT HISTORY block with the records joined by
@@ -910,13 +912,15 @@ _DYNAMIC_SOURCE_PHRASES = {
 
 
 def _format_dynamics(dynamics: list[DynamicBinding]) -> str:
-    """Render the DYNAMICS block — one name, source phrase, value shape and access form line per binding.
+    """Render the DYNAMICS block — one key, source phrase, value shape and access form line per binding.
 
-    The shape is metadata — a type name, the key names of a dict, or ``callback``;
-    no value ever renders.
+    The key is the runtime name of the reference — ``vars.`` plus the input name
+    for a call input, the capture name for a memory reference. The shape is
+    metadata — a type name, the key names of a dict, or ``callback``; no value
+    ever renders.
     """
     lines = "\n".join(
-        f'- {binding.name} — {_dynamic_description(binding)}; read it as DYNAMICS["{binding.name}"]'
+        f'- {binding.key} — {_dynamic_description(binding)}; read it as DYNAMICS["{binding.key}"]'
         for binding in dynamics
     )
 

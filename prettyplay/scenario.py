@@ -284,7 +284,7 @@ class PrettyPlay:
                 from memory — ``{{ vars.name }}`` reads these values,
                 ``{{ name }}`` reads memory; call inputs never establish
                 memory. ``{% dynamic vars.name %}`` defers a value to
-                execution time: the render emits the ``<dynamic:name>``
+                execution time: the render emits the ``<dynamic:vars.name>``
                 placeholder and every execution of the step's code resolves
                 the current value — a callable fires once per execution.
             _scope: keyword-only — the step scope: the shared cache

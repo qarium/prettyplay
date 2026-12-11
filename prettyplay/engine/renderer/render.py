@@ -19,6 +19,21 @@ from .memory import StepMemory
 _ATTRIBUTE_MISS = re.compile(r"^'dict object' has no attribute '([^']+)'$")
 
 
+def _runtime_key(name: str, source: str) -> str:
+    """Build the runtime key of one dynamic reference — its name in the ``DYNAMICS`` channel.
+
+    Args:
+        name: The referenced name — a call input name or a memory capture name.
+        source: The namespace label of the reference — ``vars`` or ``memory``.
+
+    Returns:
+        ``vars.`` plus the name for a call input, the bare name for a memory
+        capture — the canonical body of the tag. The two shapes never collide:
+        a capture name is a single Jinja identifier and never holds a dot.
+    """
+    return f"vars.{name}" if source == "vars" else name
+
+
 class DynamicBinding(BaseModel):
     """One dynamic reference of a step sentence — the runtime value channel binding.
 
@@ -37,6 +52,16 @@ class DynamicBinding(BaseModel):
     name: str = ""
     source: str = ""
     shape: str = ""
+
+    @property
+    def key(self) -> str:
+        """Return the runtime key of the reference — the name it occupies in the ``DYNAMICS`` channel.
+
+        Returns:
+            ``vars.`` plus the name for a call input, the bare name for a memory
+            capture; the empty key of the empty model.
+        """
+        return _runtime_key(self.name, self.source)
 
 
 #: The cap of key names one dict shape lists — a wider mapping stays ``dict`` without names.
@@ -104,14 +129,15 @@ class PreparedStep(BaseModel):
 
     @property
     def dynamic_names(self) -> list[str]:
-        """List the dynamic inputs the step sentence declares, in first-reach order.
+        """List the runtime keys of the dynamic inputs the step sentence declares, in first-reach order.
 
         Returns:
-            The referenced names of the reached dynamic tags — the declaration
-            the pre-flight gate checks the step code against; empty — the step
+            The keys of the reached dynamic tags — ``vars.``-qualified for a call
+            input, the capture name for a memory reference — the declaration the
+            pre-flight gate checks the step code against; empty — the step
             declares none.
         """
-        return [binding.name for binding in self.dynamics]
+        return [binding.key for binding in self.dynamics]
 
 
 class VarExtension(Extension):
@@ -425,11 +451,12 @@ class _ReferenceTagExtension(Extension):
 
     A reached dynamic tag checks availability against the same snapshot and
     inputs the plain interpolation reads, records a :class:`DynamicBinding` on
-    first reach (the runtime value channel keys by name alone, so one name
-    reached through two sources is a loud authoring error), and returns a
+    first reach of a source and name — a call input occupies the
+    ``vars.``-qualified key of the runtime channel, a memory capture its bare
+    name, so one name may arrive from both sources in one step — and returns a
     unique opaque marker instead of any value: the single render output
     carries one marker per reached occurrence, and the post-render pass
-    replaces the markers with the ``<dynamic:NAME>`` placeholder for the
+    replaces the markers with the ``<dynamic:KEY>`` placeholder for the
     instruction and the recorded tag source span for the addressing text. The
     value never enters either text.
     One instance lives in one environment, and one environment serves one
@@ -449,7 +476,7 @@ class _ReferenceTagExtension(Extension):
         self.spans: list[str] = []
         self.markers: dict[str, tuple[str, str]] = {}
         self.bindings: list[DynamicBinding] = []
-        self.sources: dict[str, str] = {}
+        self.reached: set[str] = set()
         self.vars_inputs: dict[str, object] = {}
         self.memory_snapshot: dict[str, str] = {}
 
@@ -533,8 +560,9 @@ class _ReferenceTagExtension(Extension):
 
         Availability runs against the render snapshot — the same data the
         plain interpolation reads — before any page, cache or LLM involvement.
-        First reach appends the binding; a repeated reference to the same name
-        through the same source stays allowed and adds no duplicate binding.
+        First reach of a source and name appends the binding; a repeated
+        reference to the same name through the same source stays allowed and
+        adds no duplicate binding.
 
         Args:
             name: The referenced name reached during rendering.
@@ -545,8 +573,7 @@ class _ReferenceTagExtension(Extension):
             The marker standing for this reached occurrence in the render output.
 
         Raises:
-            PrettyplayError: The referenced name is unavailable in its source, or
-                one name is reached through both sources in one step.
+            PrettyplayError: The referenced name is unavailable in its source.
         """
         if source == "vars" and name not in self.vars_inputs:
             raise PrettyplayError(f"the dynamic reference 'vars.{name}' is not a call input of this step")
@@ -554,22 +581,16 @@ class _ReferenceTagExtension(Extension):
         if source == "memory" and name not in self.memory_snapshot:
             raise PrettyplayError(f"the dynamic reference '{name}' is not a published capture of this test")
 
-        recorded = self.sources.get(name)
+        key = _runtime_key(name, source)
 
-        if recorded is not None and recorded != source:
-            raise PrettyplayError(
-                f"the dynamic reference {name!r} is reached from two sources in one step: "
-                f"{recorded} and {source} — the runtime value channel keys by name alone"
-            )
-
-        if recorded is None:
+        if key not in self.reached:
+            self.reached.add(key)
             value = self.vars_inputs[name] if source == "vars" else self.memory_snapshot[name]
 
-            self.sources[name] = source
             self.bindings.append(DynamicBinding(name=name, source=source, shape=_value_shape(value)))
 
         marker = _new_marker("dynamic", len(self.markers))
-        self.markers[marker] = (name, span)
+        self.markers[marker] = (key, span)
 
         return marker
 
@@ -616,22 +637,22 @@ def _restore_dynamic_sources(
 
     Args:
         output: The single rendered text with one marker per reached dynamic tag.
-        markers: The per-render map of emitted markers to their referenced name
-            and tag source span.
+        markers: The per-render map of emitted markers to the runtime key of
+            their reference and its tag source span.
         instruction: The instruction with the capture markers already folded.
         addressing_text: The addressing text with the capture tags already folded.
 
     Returns:
-        The instruction — each marker replaced by the ``<dynamic:NAME>``
-        placeholder, the value-independent sentence the requests carry — and
-        the addressing text — each marker replaced by its tag source span,
-        keeping the address independent of the value.
+        The instruction — each marker replaced by the ``<dynamic:KEY>``
+        placeholder carrying the runtime key, the value-independent sentence the
+        requests carry — and the addressing text — each marker replaced by its
+        tag source span, keeping the address independent of the value.
 
     Raises:
         PrettyplayError: A marker appears in the output more than once, or its tag
             source span was not recovered — the two texts would disagree.
     """
-    for marker, (name, span) in markers.items():
+    for marker, (key, span) in markers.items():
         occurrences = output.count(marker)
 
         if occurrences != 1:
@@ -646,7 +667,7 @@ def _restore_dynamic_sources(
                 "its tag span was not recovered by the source scan"
             )
 
-        instruction = instruction.replace(marker, f"<dynamic:{name}>")
+        instruction = instruction.replace(marker, f"<dynamic:{key}>")
         addressing_text = addressing_text.replace(marker, span)
 
     return instruction, addressing_text
@@ -682,11 +703,12 @@ def render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, o
     same values and the same branch decisions. A static tag is the plain
     interpolation in tag form — its value enters both texts exactly as
     ``{{ expr }}`` places it. A reached dynamic reference checks availability
-    against that snapshot and records its binding, but its value never enters
-    either text — the instruction carries a ``<dynamic:NAME>`` placeholder and
-    the addressing text keeps the tag verbatim. All authoring errors raise
-    ``PrettyplayError`` naming the problem and the offending name, before any
-    browser execution.
+    against that snapshot and records its binding — a call input under its
+    ``vars.``-qualified runtime key, a capture under its bare name — but its
+    value never enters either text: the instruction carries a ``<dynamic:KEY>``
+    placeholder and the addressing text keeps the tag verbatim. All authoring
+    errors raise ``PrettyplayError`` naming the problem and the offending
+    name, before any browser execution.
 
     Args:
         text: The raw step sentence as written by the engineer — the template source.
@@ -703,9 +725,8 @@ def render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, o
     Raises:
         PrettyplayError: The template is malformed, a capture name is invalid or
             duplicated, a value is unavailable, a dynamic reference names an
-            unavailable input or capture or one name through both sources, an
-            assertion declares captures, or the rendered output collided with a
-            marker.
+            unavailable input or capture, an assertion declares captures, or the
+            rendered output collided with a marker.
     """
     snapshot = memory.snapshot()
     inputs = {} if vars is None else dict(vars)

@@ -211,11 +211,19 @@ def installed_test(cache_root: Path, provider: LLMProvider, page: FakePage, cach
 
 #: The module-level DYNAMICS dict of a taught candidate — defined and read, the prompt's form.
 DYNAMICS_CODE = (
-    'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_label(DYNAMICS["otp"]).fill(DYNAMICS["name"])\n'
+    'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_label(DYNAMICS["vars.otp"]).fill(DYNAMICS["name"])\n'
 )
 
 #: The one-name variant of the taught candidate — the vars-only channel.
-OTP_CODE = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_label(DYNAMICS["otp"]).fill(DYNAMICS["otp"])\n'
+OTP_CODE = (
+    "DYNAMICS = {}\n\n\ndef step(page) -> None:\n"
+    '    page.get_by_label(DYNAMICS["vars.otp"]).fill(DYNAMICS["vars.otp"])\n'
+)
+
+#: The taught candidate of a step reading one name from both sources — the capture and the call input.
+SAME_NAME_CODE = (
+    'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_label(DYNAMICS["name"]).fill(DYNAMICS["vars.name"])\n'
+)
 
 
 def test_one_cache_entry_across_different_values(tmp_path: Path) -> None:
@@ -234,7 +242,7 @@ def test_one_cache_entry_across_different_values(tmp_path: Path) -> None:
     assert provider.classification_requests == []
 
     request = provider.generation_requests[0]
-    assert request["instruction"] == "enter <dynamic:otp>"  # the value never entered the request
+    assert request["instruction"] == "enter <dynamic:vars.otp>"  # the value never entered the request
     assert request["dynamics"] == [DynamicBinding(name="otp", source="vars", shape="str")]
 
     # the cache directory holds exactly one step file — the tag-verbatim address is value-independent
@@ -305,6 +313,51 @@ def test_dynamic_channel_end_to_end(tmp_path: Path, caplog) -> None:
     # publication is the one and only record naming the captured value
     messages = [record.getMessage() for record in caplog.records]
     assert not any("otp-alpha" in message or "otp-beta" in message for message in messages)
+    assert [message for message in messages if "Book" in message] == ["captured: name = 'Book'"]
+
+
+def test_one_name_from_both_sources_end_to_end(tmp_path: Path, caplog) -> None:
+    """A capture and a call input of one name ride one step: two keys, two placeholders, one cache entry."""
+    caplog.set_level(logging.INFO, logger="prettyplay")
+
+    capture_sentence = "read the item name into {% var name %}"
+    same_name_sentence = "open the item named {% dynamic name %} and type {% dynamic vars.name %}"
+    capture_code = "def step(page):\n    return {'name': page.item_name()}\n"
+
+    provider = RecordingProvider(answers=[capture_code, SAME_NAME_CODE])
+    page = FakePage()
+
+    with installed_test(tmp_path, provider, page, "same-name-flow") as test:
+        test.step(capture_sentence)  # generation publishes the capture the dynamic step reads
+        test.step(same_name_sentence, vars={"name": "token"})  # generation
+        test.step(same_name_sentence, vars={"name": "nonce"})  # the cached replay with another input
+        test.close()
+
+    # the capture step and the dynamic step generated once each; the replay generated nothing
+    assert len(provider.generation_requests) == 2
+    assert provider.classification_requests == []
+
+    request = provider.generation_requests[1]
+    assert request["instruction"] == "open the item named <dynamic:name> and type <dynamic:vars.name>"
+    assert request["dynamics"] == [
+        DynamicBinding(name="name", source="memory", shape="str"),
+        DynamicBinding(name="name", source="vars", shape="str"),
+    ]
+
+    # the capture and the call input reach the code under their own keys — each execution its own input
+    assert page.calls == [
+        ("get_by_label", "Book"),
+        ("fill", "token"),
+        ("get_by_label", "Book"),
+        ("fill", "nonce"),
+    ]
+
+    # two steps — the capture and the dynamic one — and one entry for both values of the dynamic step
+    assert len([path for path in tmp_path.iterdir() if path.is_file()]) == 2
+
+    # hygiene: the call input never reaches a log record; the capture publication names the capture alone
+    messages = [record.getMessage() for record in caplog.records]
+    assert not any("token" in message or "nonce" in message for message in messages)
     assert [message for message in messages if "Book" in message] == ["captured: name = 'Book'"]
 
 

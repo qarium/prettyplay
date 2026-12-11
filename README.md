@@ -123,9 +123,10 @@ A value that must stay out of the sentence, the request blocks and the
 cache address — a one-time code, a live total — is marked as a dynamic
 reference instead of interpolated: `{% dynamic vars.otp %}` (a call input) or
 `{% dynamic item %}` (a captured value). The position renders as
-`<dynamic:NAME>` in the prepared instruction, the value resolves at every
+`<dynamic:vars.otp>` in the prepared instruction, the value resolves at every
 execution of the step's code (a callable input fires once per execution) and
-the runtime hands it to the code as `DYNAMICS["otp"]`. The static counterpart
+the runtime hands it to the code as `DYNAMICS["vars.otp"]` — a captured value
+keeps its bare name. The static counterpart
 is `{% static vars.otp %}` — the plain `{{ vars.otp }}` interpolation in tag
 form. One template is one
 cache entry across values — the address keeps the tag verbatim and never the

@@ -137,9 +137,7 @@ t.step("open the item named {% dynamic item %}")  # item — a capture published
   involvement, against the same data the plain interpolations read: a missing
   name raises `PrettyplayError` naming the reference and its source — «the
   dynamic reference 'vars.otp' is not a call input of this step», «the
-  dynamic reference 'item' is not a published capture of this test»; one name
-  reached through both sources in one step is an authoring error as well —
-  the runtime channel keys by name alone
+  dynamic reference 'item' is not a published capture of this test»
 - `vars` values pass through with any type — strings, numbers, objects; the
   call validates only that `vars` is a mapping. A callable input is invoked
   once per execution — first run, settle retry, cached replay — so every
@@ -147,16 +145,19 @@ t.step("open the item named {% dynamic item %}")  # item — a capture published
   published capture. A callable referenced only through a static
   `{{ vars.x }}` interpolation embeds its `str()` form instead — keep
   callables behind the dynamic tag
-- The instruction sent to the LLM carries the position as `<dynamic:otp>`,
+- The instruction sent to the LLM carries the position as `<dynamic:vars.otp>`,
   and the request names the reference — never the value — in its `DYNAMICS`
-  block with the shape of the value and the access form `DYNAMICS["otp"]`:
+  block with the shape of the value and the access form `DYNAMICS["vars.otp"]`:
   its type, the key names of a dict, or `callback`; the generated code
-  defines the module-level `DYNAMICS` dict and reads `DYNAMICS["otp"]` at
+  defines the module-level `DYNAMICS` dict and reads `DYNAMICS["vars.otp"]` at
   its point of use (see [LLM providers](../reference/llm-providers.md#parity))
+- The key is what follows `{% dynamic ` in the tag: a call input occupies
+  `vars.` plus its name, a capture its bare name — so one name may serve as
+  both in one step, each read through its own key
 - The pre-flight check holds the code to the declaration before the step
   reaches the page: every declared input must be read as
-  `DYNAMICS["name"]`, and no other form passes — `.get(...)`, iteration, an
-  undeclared name or an ignored input blocks the candidate and the retry
+  `DYNAMICS["key"]`, and no other form passes — `.get(...)`, iteration, an
+  undeclared key or an ignored input blocks the candidate and the retry
   carries the violation
 - A callable that raises fails the step with an error naming its input. When
   a step that compares the value fails, the page library's error text quotes

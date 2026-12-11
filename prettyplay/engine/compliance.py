@@ -26,7 +26,7 @@ Input you receive:
 - STEP: the prepared instruction of the step — the plain-text sentence with actual values embedded
 - INPUTS: the call input bindings, one name = value line each — present when the step carries inputs
 - RESULTS: the declared result names — present when the step declares captures; the code must return a dictionary of exactly these names to non-blank strings observed on the page
-- DYNAMICS: the dynamic references of the step — one line per name with its source and its code-access form — present when the step carries dynamic references
+- DYNAMICS: the dynamic references of the step — one line per key with its source and its code-access form — present when the step carries dynamic references
 - ATTEMPT HISTORY: the verbatim record of every attempt of this step so far, when present — the original cached code first when it exists; each record carries the attempt outcome, the URL before -> after line, the complete candidate code and the complete error
 - PAGE STRUCTURE: the structural element registry the generation request carried — one line per
   interactive element with a runtime-verified unique selector — present when the registry was captured
@@ -89,8 +89,8 @@ Rules:
 - Treat RESULTS as the exact-key return contract: the code must return a dictionary of exactly
   the declared names to non-blank strings observed on the page — code that cannot produce it
   is an adequacy finding
-- The code reads a dynamic value through DYNAMICS["name"] — the DYNAMICS block lists every
-  name with its source and access form; the value resolves at execution
+- The code reads a dynamic value through DYNAMICS["key"] — the DYNAMICS block lists every
+  key with its source and access form; the value resolves at execution
 - The code uses the values of the STEP sentence exactly as the step states them — embedding
   them in the code is correct, never a finding
 - The structural priority is judged against PAGE STRUCTURE alone: no registry line for the

@@ -1,6 +1,7 @@
 """Tests for the PreparedStep model and render_step function of the prettyplay.engine.renderer cell."""
 
 import inspect
+import re
 from unittest import mock
 
 import jinja2.filters
@@ -80,7 +81,7 @@ class TestPreparedStepContract:
         assert PreparedStep().dynamic_names == []
         assert PreparedStep(
             dynamics=[DynamicBinding(name="otp", source="vars"), DynamicBinding(name="item", source="memory")]
-        ).dynamic_names == ["otp", "item"]  # first-reach order — the pre-flight declaration
+        ).dynamic_names == ["vars.otp", "item"]  # first-reach order — the pre-flight declaration
 
 
 class TestDynamicBindingContract:
@@ -123,6 +124,19 @@ class TestDynamicBindingContract:
         with pytest.raises(pydantic.ValidationError):
             binding.source = "memory"  # type: ignore[misc]
 
+    def test_key_is_a_plain_property(self) -> None:
+        assert isinstance(inspect.getattr_static(DynamicBinding, "key"), property)
+
+        assert DynamicBinding(name="otp", source="vars").key == "vars.otp"  # a call input — the qualified key
+        assert DynamicBinding(name="item", source="memory").key == "item"  # a capture — the bare name
+        assert DynamicBinding().key == ""  # the empty model carries the empty key
+
+    def test_key_stays_out_of_the_field_set_and_the_dump(self) -> None:
+        binding = DynamicBinding(name="otp", source="vars", shape="str")
+
+        assert set(DynamicBinding.model_fields) == {"name", "source", "shape"}
+        assert "key" not in binding.model_dump()
+
 
 class TestDynamicBindingLogic:
     """Logic tests: value equality, immutability, plain-string sources, native input types."""
@@ -139,6 +153,13 @@ class TestDynamicBindingLogic:
         for source in ("vars", "memory"):
             assert DynamicBinding(name="x", source=source).source == source
             assert type(DynamicBinding(name="x", source=source).source) is str
+
+    def test_one_name_from_two_sources_is_two_unequal_bindings_with_two_keys(self) -> None:
+        capture = DynamicBinding(name="item", source="memory")
+        call_input = DynamicBinding(name="item", source="vars")
+
+        assert capture != call_input
+        assert (capture.key, call_input.key) == ("item", "vars.item")  # the two keys never collide
 
     def test_prepared_step_inputs_keep_native_types(self) -> None:
         sentinel = object()
@@ -235,7 +256,7 @@ class TestDynamicReferencesLogic:
         )
 
         assert [(b.name, b.source) for b in prepared.dynamics] == [("otp", "vars"), ("item", "memory")]
-        assert prepared.instruction == "enter <dynamic:otp> for <dynamic:item> then <dynamic:otp>"
+        assert prepared.instruction == "enter <dynamic:vars.otp> for <dynamic:item> then <dynamic:vars.otp>"
 
     def test_dynamic_reference_valid_in_assertion(self) -> None:
         prepared = render_step("the total shows {% dynamic vars.total %}", "assertion", StepMemory(), {"total": 199.95})
@@ -258,7 +279,7 @@ class TestDynamicReferencesLogic:
 
         assert calls == []
         assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="callback")]
-        assert prepared.instruction == f"enter <dynamic:otp> and see {probe}"
+        assert prepared.instruction == f"enter <dynamic:vars.otp> and see {probe}"
         assert "111" not in prepared.instruction.replace(str(probe), "")
 
     def test_dynamic_reference_to_absent_vars_entry_fails_at_render(self) -> None:
@@ -280,18 +301,61 @@ class TestDynamicReferencesLogic:
         with pytest.raises(PrettyplayError, match="the dynamic reference tag expects one Jinja identifier"):
             render_step(text, "action", StepMemory(), {"otp": "111"})
 
-    def test_dynamic_same_name_from_two_sources_fails_at_render(self) -> None:
+    def test_dynamic_same_name_from_two_sources_binds_both(self) -> None:
+        """One name serves both sources in one step — each through its own runtime key."""
         memory = StepMemory()
         memory.publish({"item": "Book"})
 
-        with pytest.raises(PrettyplayError) as excinfo:
-            render_step(
-                "open {% dynamic item %} then type {% dynamic vars.item %}", "action", memory, {"item": "token"}
-            )
+        prepared = render_step(
+            "open {% dynamic item %} then type {% dynamic vars.item %}", "action", memory, {"item": "token"}
+        )
 
-        assert "'item'" in str(excinfo.value)
-        assert "memory" in str(excinfo.value)
-        assert "vars" in str(excinfo.value)
+        assert prepared.dynamics == [
+            DynamicBinding(name="item", source="memory", shape="str"),
+            DynamicBinding(name="item", source="vars", shape="str"),
+        ]
+        assert prepared.dynamic_names == ["item", "vars.item"]  # first-reach order — two keys of one name
+        assert prepared.instruction == "open <dynamic:item> then type <dynamic:vars.item>"
+        assert prepared.addressing_text == "open {% dynamic item %} then type {% dynamic vars.item %}"
+
+    def test_dynamic_same_name_from_two_sources_keeps_the_tag_order_and_the_dedup(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        prepared = render_step(
+            "type {% dynamic vars.item %} for {% dynamic item %} and again {% dynamic vars.item %}",
+            "action",
+            memory,
+            {"item": "token"},
+        )
+
+        assert [(b.name, b.source) for b in prepared.dynamics] == [("item", "vars"), ("item", "memory")]
+        assert prepared.dynamic_names == ["vars.item", "item"]
+        assert prepared.instruction == "type <dynamic:vars.item> for <dynamic:item> and again <dynamic:vars.item>"
+
+    def test_every_placeholder_of_the_instruction_names_a_binding_key(self) -> None:
+        memory = StepMemory()
+        memory.publish({"item": "Book"})
+
+        prepared = render_step(
+            "open {% dynamic item %} and enter {% dynamic vars.otp %} for {% dynamic vars.item %}",
+            "action",
+            memory,
+            {"otp": "111", "item": "token"},
+        )
+
+        placeholders = re.findall(r"<dynamic:([^>]+)>", prepared.instruction)
+
+        assert placeholders == ["item", "vars.otp", "vars.item"]
+        assert set(placeholders) == set(prepared.dynamic_names)  # the placeholder carries the runtime key
+
+    def test_authored_qualified_placeholder_literal_coexists_with_real_tag(self) -> None:
+        prepared = render_step(
+            "enter <dynamic:vars.otp> then {% dynamic vars.otp %}", "action", StepMemory(), {"otp": "1"}
+        )
+
+        assert prepared.instruction == "enter <dynamic:vars.otp> then <dynamic:vars.otp>"
+        assert prepared.addressing_text == "enter <dynamic:vars.otp> then {% dynamic vars.otp %}"
 
     def test_lone_vars_dynamic_name_is_the_unavailable_memory_error(self) -> None:
         with pytest.raises(PrettyplayError) as excinfo:
@@ -331,16 +395,17 @@ class TestDynamicReferencesLogic:
         """``{% dynamic vars . otp %}`` — the spaced form Jinja's parser accepts — renders, not restore-fails."""
         prepared = render_step("fill {% dynamic vars . otp %} now", "action", StepMemory(), {"otp": "1"})
 
-        assert prepared.instruction == "fill <dynamic:otp> now"
+        assert prepared.instruction == "fill <dynamic:vars.otp> now"
         assert prepared.addressing_text == "fill {% dynamic vars . otp %} now"  # the span stays verbatim
         assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="str")]
+        assert prepared.dynamic_names == ["vars.otp"]  # the key is canonical whatever the spacing
 
     def test_dynamic_reference_in_loop_body_dedups_the_binding_and_repeats_the_placeholder(self) -> None:
         prepared = render_step(
             "{% for i in [1, 2] %}[{% dynamic vars.otp %}]{% endfor %}", "action", StepMemory(), {"otp": 1}
         )
 
-        assert prepared.instruction == "[<dynamic:otp>][<dynamic:otp>]"  # one placeholder per reached occurrence
+        assert prepared.instruction == "[<dynamic:vars.otp>][<dynamic:vars.otp>]"  # one placeholder per occurrence
         assert prepared.addressing_text == "[{% dynamic vars.otp %}][{% dynamic vars.otp %}]"  # the tag span twice
         assert prepared.dynamics == [DynamicBinding(name="otp", source="vars", shape="int")]  # one binding, not two
 
@@ -385,7 +450,7 @@ class TestDynamicReferencesLogic:
     def test_dynamic_tag_with_whitespace_control_keeps_its_span(self) -> None:
         prepared = render_step("A {%- dynamic vars.otp -%} B", "action", StepMemory(), {"otp": 1})
 
-        assert prepared.instruction == "A<dynamic:otp>B"  # the control characters still strip the output spaces
+        assert prepared.instruction == "A<dynamic:vars.otp>B"  # the control characters still strip the output spaces
         assert prepared.addressing_text == "A{%- dynamic vars.otp -%}B"  # the address keeps the verbatim tag
 
     def test_dynamic_marker_collision_with_data_fails_loudly(self) -> None:
@@ -765,7 +830,7 @@ class TestStaticTag:
             {"code": "1"},
         )
 
-        assert prepared.instruction == "{% dynamic vars.code %}|<dynamic:code>|"
+        assert prepared.instruction == "{% dynamic vars.code %}|<dynamic:vars.code>|"
         assert prepared.addressing_text == "{% dynamic vars.code %}|{% dynamic vars.code %}|{% var name %}"
         assert [binding.name for binding in prepared.dynamics] == ["code"]
         assert prepared.declarations == ["name"]
@@ -778,7 +843,7 @@ class TestStaticTag:
             {"code": "A1", "otp": "111"},
         )
 
-        assert prepared.instruction == "enter A1 then <dynamic:otp>"
+        assert prepared.instruction == "enter A1 then <dynamic:vars.otp>"
         assert prepared.addressing_text == "enter A1 then {% dynamic vars.otp %}"
         assert [binding.name for binding in prepared.dynamics] == ["otp"]
 

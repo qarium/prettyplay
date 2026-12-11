@@ -53,12 +53,12 @@ t.step("enter the code {% dynamic vars.otp %}", vars={"otp": "222"})  # the same
 Case and internal whitespace are significant: rendered values are data
 («Sign in» and «sign In» are different buttons). The instruction sent to the
 LLM keeps the tag-stripped render — a dynamic position carries the
-`<dynamic:NAME>` placeholder there. Generated code is self-contained: the
+`<dynamic:KEY>` placeholder there. Generated code is self-contained: the
 values of the rendered sentence are embedded in the code as literals, every
 binding made by the code is used by it — a cached step depends on nothing
 beyond its page argument and carries no dead weight. A dynamic step is the
 one declared exception: its code defines the module-level `DYNAMICS` dict and
-reads `DYNAMICS["name"]` at its points of use, and the runtime writes the
+reads `DYNAMICS["key"]` at its points of use, and the runtime writes the
 freshly resolved values into it before every execution — a cached replay
 observes the current value (a callable call input fires again, a capture
 reference reads the latest published capture), so replaying never embeds or

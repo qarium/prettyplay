@@ -30,7 +30,7 @@ from prettyplay.reporting import StepHooks, StepReporter
 from prettyplay.skills import load_skill
 
 WORKING_CODE = "def step(page) -> None:\n    page.goto('https://example.com')\n"
-DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["otp"])\n'
+DYNAMICS_CODE = 'DYNAMICS = {}\n\n\ndef step(page):\n    page.goto("https://example.com/otp-" + DYNAMICS["vars.otp"])\n'
 BROKEN_CODE = "def step(page) -> None:\n    page.get_by_role('button', name='Войти').click()\n"
 
 #: a candidate whose execution fails with a RuntimeError raised by the step itself
@@ -417,7 +417,7 @@ class TestStepGeneratorContract:
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
             addressing_text="fill the code {% dynamic vars.otp %}",
-            instruction="fill the code <dynamic:otp>",
+            instruction="fill the code <dynamic:vars.otp>",
             inputs={"otp": "111", "mode": "fast"},
             dynamics=dynamics,
         )
@@ -593,7 +593,7 @@ class TestStepGeneratorStructure:
         dynamics = [DynamicBinding(name="otp", source="vars")]
         prepared = PreparedStep(
             addressing_text="fill the code {% dynamic vars.otp %}",
-            instruction="fill the code <dynamic:otp>",
+            instruction="fill the code <dynamic:vars.otp>",
             inputs={"otp": "111"},
             dynamics=dynamics,
         )
@@ -1810,7 +1810,7 @@ class TestStepGeneratorLogic:
                 identity,
                 PreparedStep(
                     addressing_text="fill {% dynamic vars.otp %}",
-                    instruction="fill <dynamic:otp>",
+                    instruction="fill <dynamic:vars.otp>",
                     inputs={"otp": otp},
                     dynamics=[DynamicBinding(name="otp", source="vars")],
                 ),
@@ -2118,7 +2118,7 @@ class TestStepGeneratorPreflight:
             ),
             PreparedStep(
                 addressing_text="enter {% dynamic vars.otp %}",
-                instruction="enter <dynamic:otp>",
+                instruction="enter <dynamic:vars.otp>",
                 inputs={"otp": "111"},
                 dynamics=[DynamicBinding(name="otp", source="vars")],
             ),
@@ -2134,7 +2134,7 @@ class TestStepGeneratorPreflight:
         assert step.code == DYNAMICS_CODE
         assert history[0].outcome == OUTCOME_PREFLIGHT_BLOCKED
         assert history[0].error == (
-            "preflight violation: the dynamic input 'otp' is never read — read it as DYNAMICS[\"otp\"]"
+            "preflight violation: the dynamic input 'vars.otp' is never read — read it as DYNAMICS[\"vars.otp\"]"
         )
         assert provider.calls[1]["attempt_history"] == [history[0].render()]  # the retry carries the violation
         assert len(provider.compliance_calls) == 1  # only the reading candidate reached the gate
@@ -2283,7 +2283,7 @@ class TestStepGeneratorPreflight:
             ),
             PreparedStep(
                 addressing_text="fill the code {% dynamic vars.otp %}",
-                instruction="fill the code <dynamic:otp>",
+                instruction="fill the code <dynamic:vars.otp>",
                 inputs={"otp": "111"},
                 dynamics=[DynamicBinding(name="otp", source="vars")],
             ),
@@ -2301,7 +2301,7 @@ class TestStepGeneratorPreflight:
         assert anchored[0].outcome == OUTCOME_ORIGINAL  # the anchor stays untouched
         assert anchored[1].outcome == OUTCOME_PREFLIGHT_BLOCKED
         assert anchored[1].error == (
-            "preflight violation: the dynamic input 'otp' is never read — read it as DYNAMICS[\"otp\"]"
+            "preflight violation: the dynamic input 'vars.otp' is never read — read it as DYNAMICS[\"vars.otp\"]"
         )
         assert anchored[1].url_before == anchored[1].url_after  # never executed
         assert provider.calls[1]["attempt_history"] == [anchored[0].render(), anchored[1].render()]
@@ -2346,7 +2346,7 @@ class TestStepGeneratorPreflight:
     def test_funded_regeneration_blocks_a_candidate_that_ignores_a_declared_dynamic_input(self, tmp_path: Path) -> None:
         """The declaration violation of a funded candidate is a candidate failure — terminal, colon-free."""
         reading_check_code = (  # reads the declared input — its check fails on the scripted page
-            'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_text(DYNAMICS["otp"]).expect_visible()\n'
+            'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_text(DYNAMICS["vars.otp"]).expect_visible()\n'
         )
         provider = StubProvider(
             [reading_check_code, WORKING_CODE],
@@ -2369,7 +2369,7 @@ class TestStepGeneratorPreflight:
                 ),
                 PreparedStep(
                     addressing_text="fill the code {% dynamic vars.otp %}",
-                    instruction="fill the code <dynamic:otp>",
+                    instruction="fill the code <dynamic:vars.otp>",
                     inputs={"otp": "111"},
                     dynamics=[DynamicBinding(name="otp", source="vars")],
                 ),
@@ -2385,7 +2385,7 @@ class TestStepGeneratorPreflight:
         assert excinfo.value.reason.startswith("candidate failed — preflight violation")
         assert ":" not in excinfo.value.reason  # the first-line contract — colons sanitized
         assert excinfo.value.code == WORKING_CODE
-        assert "the dynamic input 'otp' is never read" in excinfo.value.error
+        assert "the dynamic input 'vars.otp' is never read" in excinfo.value.error
         assert history[-1].outcome == OUTCOME_PREFLIGHT_BLOCKED
         assert history[-1].url_before == history[-1].url_after  # the blocked candidate never executed
         assert len(provider.calls) == 2  # the failed check + the one funded regeneration
@@ -2668,7 +2668,7 @@ class TestStepGeneratorTimingRecords:
         fixture = GeneratorFixture(tmp_path, provider)
         prepared = PreparedStep(
             addressing_text="fill the code {% dynamic vars.otp %}",
-            instruction="fill the code <dynamic:otp>",
+            instruction="fill the code <dynamic:vars.otp>",
             inputs={"mode": "fast", "otp": "s3cret"},  # insertion order — mode first, the dynamic last
             dynamics=[DynamicBinding(name="otp", source="vars")],
         )

@@ -76,19 +76,20 @@ check, not control-flow or alias analysis.
 
 A step prepared with `{% dynamic %}` references carries them end to end:
 
-- every generation and regeneration request renders the DYNAMICS block — one line per name with
+- every generation and regeneration request renders the DYNAMICS block — one line per key with
   its source (a call input resolved fresh at every execution, or a memory capture), the shape
   of the value (a type name, the key names of a dict, `callback`) and the
-  code-access form `DYNAMICS["name"]`; the INPUTS block carries the static bindings only
+  code-access form `DYNAMICS["key"]` — `vars.` plus the input name for a call input, the
+  capture name for a memory reference; the INPUTS block carries the static bindings only
 - every candidate execution — first run, settle retry, cached replay, healing and steering
   alike — resolves the current values inside `run_step_code` and writes them into the module
   `DYNAMICS` dict before the step call: a callable input is invoked once per execution, a plain
   value is placed as-is, a memory reference reads the latest published capture; a callable that
   raises fails the execution with a `PrettyplayError` naming its input, the original chained
 - the candidate code defines the module-level `DYNAMICS = {}` dict and reads
-  `DYNAMICS["name"]` — taught by the system prompt, enforced by the pre-flight gate against the
+  `DYNAMICS["key"]` — taught by the system prompt, enforced by the pre-flight gate against the
   sentence's declaration: every declared input must be read that way, no other read form and no
-  other name passes, and a step without declarations never names `DYNAMICS`
+  other key passes, and a step without declarations never names `DYNAMICS`
 - the runtime never writes a resolved value into a request block or a log record: the inputs
   line and the step_inputs event render a dynamic call input as `name = <dynamic>`. The error
   text of a failed comparison may quote the value — it rides the history as diagnostic

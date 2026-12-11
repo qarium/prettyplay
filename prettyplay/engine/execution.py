@@ -47,7 +47,9 @@ def resolve_dynamics(
             through, read as of this execution.
 
     Returns:
-        The resolved values keyed by referenced name, in binding order.
+        The resolved values keyed by the runtime key of each binding —
+        ``vars.`` plus the input name for a call input, the capture name for a
+        memory reference — in binding order.
 
     Raises:
         PrettyplayError: A binding names a value absent from its source — the
@@ -67,7 +69,7 @@ def resolve_dynamics(
             value = inputs[binding.name]
 
             try:
-                values[binding.name] = value() if callable(value) else value
+                values[binding.key] = value() if callable(value) else value
             except Exception as error:
                 # the input is named — the failure reaches the history, the classification and the engineer
                 raise PrettyplayError(f"the dynamic input '{binding.name}' failed to resolve: {error}") from error
@@ -80,7 +82,7 @@ def resolve_dynamics(
         if binding.name not in snapshot:
             raise PrettyplayError(f"the dynamic reference '{binding.name}' is not a published capture of this test")
 
-        values[binding.name] = snapshot[binding.name]
+        values[binding.key] = snapshot[binding.name]
 
     return values
 
@@ -115,8 +117,10 @@ def run_step_code(  # noqa: PLR0913 — the signature is fixed by the engine cel
             browser timeout baseline.
         dynamics: the dynamic bindings of the prepared step — each execution
             resolves the current values and writes them into the module-level
-            ``DYNAMICS`` dict of the code before the step call, replacing the
-            dict's whole content (never merging into it; created and bound
+            ``DYNAMICS`` dict of the code before the step call under the
+            runtime key of each binding — ``vars.`` plus the input name for a
+            call input, the capture name for a memory reference — replacing
+            the dict's whole content (never merging into it; created and bound
             when the code defines none); None or empty — no runtime reads,
             the execution is identical to a dynamics-free step.
         vars: the call-local input bindings of the step, values of any type

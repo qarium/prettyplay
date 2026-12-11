@@ -115,7 +115,7 @@ class TestComplianceGateContract:
     def test_check_step_compliance_passes_dynamics_to_the_port(self) -> None:
         provider = ComplianceStubProvider()
         dynamics = [DynamicBinding(name="otp", source="vars"), DynamicBinding(name="item", source="memory")]
-        prepared = prepared_step("enter <dynamic:otp>", inputs={"otp": "s3cret"}, dynamics=dynamics)
+        prepared = prepared_step("enter <dynamic:vars.otp>", inputs={"otp": "s3cret"}, dynamics=dynamics)
 
         findings = check_step_compliance(GATE_CONFIG, provider, prepared, "action", STEP_CODE, [])
 
@@ -312,7 +312,7 @@ class TestCheckStepComplianceLogic:
         """The gate request renders the DYNAMICS block after RESULTS — coherent with the generation request."""
         provider = ComposingStubProvider()
         prepared = prepared_step(
-            "enter <dynamic:otp>",
+            "enter <dynamic:vars.otp>",
             inputs={"otp": "s3cret", "mode": "fast"},
             declarations=["name"],
             dynamics=[DynamicBinding(name="otp", source="vars")],
@@ -335,7 +335,7 @@ class TestCheckStepComplianceLogic:
         )  # the fixed compliance request order with the dynamics block in place
         assert "mode = fast" in text  # the static binding keeps its INPUTS line
         assert "s3cret" not in text  # the resolved value never reaches the request
-        assert '- otp — a call input resolved fresh at every execution; read it as DYNAMICS["otp"]' in text
+        assert '- vars.otp — a call input resolved fresh at every execution; read it as DYNAMICS["vars.otp"]' in text
 
 
 class TestCompliancePromptMirror:

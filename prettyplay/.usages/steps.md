@@ -106,6 +106,8 @@ def test_checkout(web):
 
 - `{% dynamic X %}` reads the value at execution time instead of the sentence carrying it at
   render time: `vars.name` references a call input, a bare `name` a memory capture of this test
+- The step code reads the value under the key written in the tag — `DYNAMICS["vars.name"]` for a
+  call input, `DYNAMICS["name"]` for a capture — so one name may serve both sources in one step
 - `{% static expr %}` is the explicit static form — the plain `{{ expr }}` interpolation in tag
   form: any Jinja expression, its value entering the sentence and the cache address
 - All four steps keep stable cache addresses across runs with different values — one cached
@@ -118,9 +120,9 @@ def test_checkout(web):
   re-runs each observe a fresh value; a memory dynamic reads the latest published capture
 - The runtime never writes a dynamic value into a request block or a log record — the
   `inputs:` line and the `step_inputs` event render it as `name = <dynamic>`; requests carry
-  the DYNAMICS block with names, sources, value shapes and access forms
+  the DYNAMICS block with keys, sources, value shapes and access forms
 - The pre-flight gate holds the generated code to the declaration: each declared input must be
-  read as `DYNAMICS["name"]` and nothing else passes. A failed comparison may still quote the
+  read as `DYNAMICS["key"]` and nothing else passes. A failed comparison may still quote the
   value in the page library's error text, which rides the attempt history and the failure log
 
 ## Literal Jinja in existing sentences

@@ -36,6 +36,11 @@ Annotations: |
     `shape`: the shape of the referenced value as observed at render — a type name, dict with
     its string key names, list, None or callback; metadata the requests carry instead of the
     value, never a value itself.
+    The runtime key of the reference — the name it occupies in the DYNAMICS channel of the step
+    code: vars. plus the name for a call input, the bare name for a memory capture — the
+    canonical body of the tag. The typed fields stay the carrier of the reference; the string
+    exists only where step code reads the channel. The two key shapes never collide: a capture
+    name is a single Jinja identifier.
 
     Requirements:
     - pydantic v2, kw_only, empty defaults (see `conventions`)
@@ -47,6 +52,9 @@ Annotations: |
       The namespace label: vars or memory.
     "shape -> str": |
       The shape of the referenced value — a type name, never a value.
+    "key -> str": |
+      The runtime key — vars. plus the name for a call input, the capture name for a memory
+      reference; a plain computed property, never a model field.
 
 "PreparedStep(instruction: str, addressing_text: str, inputs: dict[str, object], declarations: list[str], dynamics: list[DynamicBinding])":
   location: render.py
@@ -76,13 +84,15 @@ Annotations: |
     "declarations -> list[str]": |
       The reached capture-tag names, in execution order; empty — no memory writes.
     "dynamics -> list[DynamicBinding]": |
-      The reached dynamic references, in first-reach order; at most one binding per name —
-      a name reached through both sources is an authoring error; empty — no runtime reads.
+      The reached dynamic references, in first-reach order; at most one binding per source and
+      name — one name reached through both sources yields two bindings; empty — no runtime reads.
     "has_declarations -> bool": |
       Whether the step declared any result captures.
     "dynamic_names -> list[str]": |
-      The declared dynamic inputs of the step, in first-reach order — the declaration the
-      pre-flight gate checks the step code against; empty — the step declares none.
+      The runtime keys of the declared dynamic inputs of the step, in first-reach order —
+      vars. plus the input name for a call input, the capture name for a memory reference —
+      the declaration the pre-flight gate checks the step code against; empty — the step
+      declares none.
 
 "render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, object] | None) -> prepared: PreparedStep":
   location: render.py
@@ -101,8 +111,8 @@ Annotations: |
     3. Render: a reached capture tag records its name and renders to empty text in the instruction while its tag source stays in the addressing text; a duplicate name within one render fails as an authoring error; the reserved name `vars` and non-Jinja-identifier capture names fail as authoring errors
     4. An unavailable name fails ordinary interpolation with the unavailable name in the message; author-written default and is defined keep standard behavior
     5. A reached `{% dynamic X %}` tag parses per the grammar of `jinja`: a single Jinja identifier, the vars. prefix selecting the inputs namespace; valid in both step kinds; a repeated reference of one name and source within one render is allowed — it is a read, not a slot
-    6. Dynamic availability is a render-time check against the same snapshot: an absent `vars` entry or an unpublished memory capture raises the loud authoring error naming the reference and its source — before any page, cache or LLM involvement; one name reached through both sources within one render — a vars-prefixed reference and a bare reference of the same name — is an authoring error of the same loud family: the runtime channel keys by name alone, so the sources must not collide
-    7. The dynamic value is never rendered: the instruction carries the delimited value-independent placeholder <dynamic:NAME> at the tag position; the addressing text keeps the tag source verbatim; the binding records name and source in first-reach order; an inactive branch contributes no binding
+    6. Dynamic availability is a render-time check against the same snapshot: an absent `vars` entry or an unpublished memory capture raises the loud authoring error naming the reference and its source — before any page, cache or LLM involvement
+    7. The dynamic value is never rendered: the instruction carries the delimited value-independent placeholder <dynamic:KEY> at the tag position — KEY the runtime key of the reference, vars.-qualified for a call input, bare for a memory capture; the addressing text keeps the tag source verbatim; the binding records name and source in first-reach order, one binding per source and name — one name may arrive from both sources within one render; an inactive branch contributes no binding
     8. Static interpolation — `{{ expr }}` and its `{% static expr %}` tag form — stringifies any-typed values through Jinja as today; captures stay strings
     9. `step_type` assertion with non-empty declarations — the authoring error: capture declarations are invalid in expect; an inactive branch declares nothing; dynamic references stay valid in expect
     10. Build and return `PreparedStep` — instruction (the tag-stripped rendered text), addressing_text (the rendered sentence keeping the reached capture and dynamic tags verbatim), inputs (`vars`), declarations, dynamics — one render produces both texts per the addressing render of `jinja`
