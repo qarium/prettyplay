@@ -2838,7 +2838,7 @@ class TestStepGeneratorProbeTimeout:
             identity,
             PreparedStep(
                 addressing_text="fill {% dynamic vars.otp %}",
-                instruction="fill <dynamic:otp>",
+                instruction="fill <dynamic:vars.otp>",  # the real render of the addressing text above
                 inputs={"otp": otp},
                 dynamics=[DynamicBinding(name="otp", source="vars")],
             ),
@@ -3611,6 +3611,27 @@ class TestPromptConstants:
             "each record carries the attempt outcome, the URL before -> after line, "
             "the complete candidate code and the complete error" in SYSTEM_PROMPT
         )
+
+    def test_system_prompt_carries_the_dynamics_input_and_the_key_read_rule(self) -> None:
+        """The dynamics rule of the mirror: the code reads each value through the key of its DYNAMICS line."""
+        # the DYNAMICS input line sits right after the RESULTS input line, before PREVIOUS STEPS
+        results_input = SYSTEM_PROMPT.index("- RESULTS: the declared result names")
+        dynamics_input = SYSTEM_PROMPT.index("- DYNAMICS: the dynamic references of the step")
+        previous_input = SYSTEM_PROMPT.index("- PREVIOUS STEPS: the sentences of the previous steps")
+        assert results_input < dynamics_input < previous_input
+        assert "one line per key with its source and the" in SYSTEM_PROMPT  # the line is keyed, never named
+        # the code form of a dynamic step — the module-level dict read through the key
+        assert (
+            "with DYNAMICS: the code defines the module-level `DYNAMICS = {}` dict and reads each dynamic\n"
+            '  value through `DYNAMICS["key"]` at its point of use'
+        ) in SYSTEM_PROMPT
+        # the read rule — the key of the DYNAMICS line is the key of the STEP placeholder
+        assert (
+            'read it through `DYNAMICS["key"]` with the key of its DYNAMICS line, exactly where the step\n'
+            "  uses it; the STEP sentence marks the position with the `<dynamic:KEY>` placeholder carrying\n"
+            "  the same key"
+        ) in SYSTEM_PROMPT
+        assert "<dynamic:NAME>" not in SYSTEM_PROMPT  # the placeholder carries the key, never the bare name
 
     def test_system_prompt_carries_the_new_input_lines_and_rule(self) -> None:
         history_input = SYSTEM_PROMPT.index("- HISTORY: the verbatim record")

@@ -540,6 +540,11 @@ class TestRenderStepLogic:
         with pytest.raises(PrettyplayError, match="var"):
             render_step(text, "action", StepMemory(), None)
 
+    def test_a_dotted_capture_name_is_malformed_so_runtime_keys_never_collide(self) -> None:
+        """A capture name is a single Jinja identifier — a dotted one would collide with a call input key."""
+        with pytest.raises(PrettyplayError, match="malformed"):
+            render_step("Read {% var item.name %}", "action", StepMemory(), None)
+
     def test_render_unavailable_name_raises_naming_the_name(self) -> None:
         with pytest.raises(PrettyplayError, match="missing"):
             render_step("Open {{ missing }}", "action", StepMemory(), None)

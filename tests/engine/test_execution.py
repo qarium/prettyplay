@@ -5,6 +5,7 @@ import logging
 import sys
 from collections.abc import Callable
 from functools import partial
+from unittest import mock
 
 import pytest
 from playwright.sync_api import Error
@@ -282,6 +283,19 @@ class TestResolveDynamicsLogic:
         values = resolve_dynamics(bindings, {"item": "token"}, memory)
 
         assert values == {"item": "Book", "vars.item": "token"}  # the capture and the call input of one name
+
+    def test_several_memory_bindings_resolve_through_one_snapshot(self) -> None:
+        """Two captures of one resolution read a single snapshot — each under its bare key, in binding order."""
+        memory = StepMemory()
+        memory.publish({"item": "Book", "user": "Ada"})
+        bindings = [DynamicBinding(name="item", source="memory"), DynamicBinding(name="user", source="memory")]
+
+        with mock.patch.object(memory, "snapshot", wraps=memory.snapshot) as snapshot:
+            values = resolve_dynamics(bindings, None, memory)
+
+        assert values == {"item": "Book", "user": "Ada"}
+        assert list(values) == ["item", "user"]  # first-reach order — the bare capture keys
+        assert snapshot.call_count == 1  # one snapshot serves every memory binding of the resolution
 
     def test_resolve_dynamics_missing_vars_name_raises_loudly(self) -> None:
         with pytest.raises(PrettyplayError) as excinfo:

@@ -56,7 +56,7 @@ and name resolution
 candidate that does not compile, has no step function, imports at runtime, leaks a route, self-confirms its own
 navigation, loads a name bound nowhere (a
 missing `import`, a typo) or mismatches the sentence's dynamic declaration (an ignored input, `.get`,
-an undeclared name, a rebinding of `DYNAMICS`, the channel named by a step that declares none)
+an undeclared key, a rebinding of `DYNAMICS`, the channel named by a step that declares none)
 never reaches the page: the
 attempt record lands in the history with the violation text (outcome `preflight blocked`, the URL pair equal on
 both sides) and the loop re-requests immediately. The violation consumes the attempt like any candidate failure.

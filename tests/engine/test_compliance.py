@@ -349,3 +349,15 @@ class TestCompliancePromptMirror:
         practice = textwrap.dedent(block.group(1)).strip()
 
         assert practice == COMPLIANCE_PROMPT  # the frozen mirror — the constant changes only together with the manifest
+
+    def test_compliance_prompt_carries_the_dynamics_input_and_the_key_read_rule(self) -> None:
+        """The dynamics rule of the mirror — the equality alone would hide a both-sides edit."""
+        results_input = COMPLIANCE_PROMPT.index("- RESULTS: the declared result names")
+        dynamics_input = COMPLIANCE_PROMPT.index("- DYNAMICS: the dynamic references of the step")
+        assert results_input < dynamics_input  # the input line rides right after RESULTS
+        assert "one line per key with its source and its code-access form" in COMPLIANCE_PROMPT
+        assert (
+            '- The code reads a dynamic value through DYNAMICS["key"] — the DYNAMICS block lists every\n'
+            "  key with its source and access form; the value resolves at execution"
+        ) in COMPLIANCE_PROMPT
+        assert 'DYNAMICS["name"]' not in COMPLIANCE_PROMPT  # the rule reads through the key, never the bare name
