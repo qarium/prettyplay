@@ -65,6 +65,8 @@ Annotations: |
   Reporting reuses the healing events per recovered step plus structured log records for the diagnosis itself and the row composition; the block lifecycle itself reports through the four group lifecycle hook events of the reporting cell — the diagnosis records stay log-only.
   Strict mode never runs the recovery — the executor keeps the classification-only path.
   Honest inputs: group diagnosis renders the prepared instructions from its local scenario and trace views and the failed prepared instruction; regeneration uses each freshly rendered row instruction. Raw template sentences remain the re-render source of the row mechanics; the re-rendered addressing text builds each row step's fresh cache identity. The group prompt still joins requests verbatim and remains subject to the never-put-secrets rule.
+  The trace input typing widens: vars of a trace record carries the call-local bindings of the step's original call with values of any type — callables included — exactly as passed; they are re-render inputs of the row mechanics and never render into any request: the GROUP STEPS block renders the prepared instruction, the outcome and the URL pair only.
+  The row re-render re-runs the dynamic availability check: a row step whose dynamic reference names a memory capture unpublished at the re-render surfaces as that step's loud failure — never silently skipped; the fresh render's dynamics thread into the row regeneration exactly as on every generation path.
   Use `rendering` from Imports for the row re-render patterns of the recovery.
   Use `memory` and `validation` from Imports for the per-step capture publication and the result acceptance of the row.
   Recovery re-renders against the current context: every row step is prepared anew through `render_step` from Imports before its regeneration — from the trace's template sentence, the step's recorded inputs and the current memory; the failed step's own render product threads in from the executor. The fresh render's addressing text builds the row step's fresh identity, which keys the healing refresh, the regeneration and the cache write-back.
@@ -79,7 +81,7 @@ Annotations: |
 
 ---
 
-"GroupStepOutcome(sentence: str, instruction: str, step_type: str, tries: int | None, delay: float | None, vars: dict[str, str], outcome: str, url_before: str, url_after: str, identity: StepIdentity)":
+"GroupStepOutcome(sentence: str, instruction: str, step_type: str, tries: int | None, delay: float | None, vars: dict[str, object], outcome: str, url_before: str, url_after: str, identity: StepIdentity)":
   location: outcome.py
   annotations: |
     One verbatim trace record of a group step's execution — the unit the GROUP STEPS block of the diagnosis request renders.
@@ -89,7 +91,7 @@ Annotations: |
     `step_type`: action or assertion.
     `tries`: the declared retry count of the step; None — the step is governed by the global polling settings.
     `delay`: the declared start pause of the step in seconds; None — no pause.
-    `vars`: the call-local input bindings of the step's original call — the re-render input of the row mechanics.
+    `vars`: the call-local input bindings of the step's original call, values of any type as passed — the re-render input of the row mechanics; never rendered into requests.
     `outcome`: passed or failed.
     `url_before`: the page URL read immediately before the step's execution.
     `url_after`: the page URL read immediately after the step's execution.
@@ -111,8 +113,8 @@ Annotations: |
       The declared retry count; None — the global polling settings govern the step.
     "delay -> float | None": |
       The declared start pause in seconds; None — no pause.
-    "vars -> dict[str, str]": |
-      The call-local input bindings of the step's original call.
+    "vars -> dict[str, object]": |
+      The call-local input bindings of the original call, values of any type as passed.
     "outcome -> str": |
       The execution outcome: passed or failed.
     "url_before -> str": |
@@ -172,7 +174,7 @@ Annotations: |
 
       `group_prompt`: the group prompt, verbatim — reaches the diagnosis and every row request.
       `traces`: the group's step traces with instructions, outcomes and URL transitions.
-      `prepared`: the render product of the failed step — threaded from the executor; its requests and failures carry the prepared instruction with its INPUTS and RESULTS blocks.
+      `prepared`: the render product of the failed step — threaded from the executor; its requests and failures carry the prepared instruction with its INPUTS (static bindings only), RESULTS and DYNAMICS blocks.
       `step_type`: action or assertion.
       `previous_steps`: the typed scenario records of the test, in execution order — recovery copies them into a local view and updates accepted row instructions for later requests, preserving the caller's records.
       `identity`: the address of the failed step.
@@ -189,7 +191,7 @@ Annotations: |
       2. Copy the prior scenario records and group traces into recovery-local views on entry. Initialize the active failure from the executor's `prepared`, `step_type`, `identity` and `attempt_history`; derive its underlying error from that history. Diagnose via `classify_group_failure`, passing the local views and the active failure's instruction as STEP and its history as HISTORY. On later cycles, diagnose with the updated local views and active failure. A product_defect verdict raises `ProductDefectError` carrying the active failure verdict and underlying error; an incurable verdict raises `IncurableStepError` carrying them
       3. Match the earliest affected step: an exact verbatim match of earliest_step against the local traces' current instructions names the row start; an exact match against a step of the test outside the group raises the honest terminal `IncurableStepError` whose verdict names that step — recovery is out of mandate; no match degrades to the active failure's occurrence in the group
       4. The row healing counters refresh inside the row loop — a fresh identity exists only after the re-render of step 5; every cycle still grants each row step a fresh full counter
-      5. The row — from the earliest affected step through the failed step, the group's own steps only — sequentially: the step's declared delay passes quietly; re-render the step through `render_step` from Imports — the trace's sentence, step type, recorded vars and the current `memory` produce a fresh `PreparedStep` against the current context; build the fresh identity from the fresh render's addressing text — `normalize_step_text`, then `StepIdentity` with the trace identity's cache_key AND scope and the step type — a scoped group's rows re-address under the group's scope (see `addressing` from Imports); refresh the step's healing counter via budgets refresh_healing for this cycle; the step regenerates via the generator regenerate carrying the fresh prepared step, the diagnosis recommendation, the group framing per `group_framing`, the recovery-local scenario view, the grown attempt history, the step's own window built from its declared tries and the fresh identity, and `memory`; the candidate executes immediately on the current page inside the regeneration loop; the returned result validates; the two-dimension compliance gate guards the write-back; the captures publish through `memory` at the step's acceptance; the cache stores the step under the fresh identity; update that step occurrence's instruction in the local scenario and trace views before the next row request; report on_healing_started and on_healed for the recovered step; a structured log record names the diagnosis and the row composition
+      5. The row — from the earliest affected step through the failed step, the group's own steps only — sequentially: the step's declared delay passes quietly; re-render the step through `render_step` from Imports — the trace's sentence, step type, recorded vars (any-typed as recorded) and the current `memory` produce a fresh `PreparedStep` against the current context; the dynamic availability check re-runs against that memory — a row step referencing an unpublished capture fails loudly as its own failure; build the fresh identity from the fresh render's addressing text — `normalize_step_text`, then `StepIdentity` with the trace identity's cache_key AND scope and the step type — a scoped group's rows re-address under the group's scope (see `addressing` from Imports); refresh the step's healing counter via budgets refresh_healing for this cycle; the step regenerates via the generator regenerate carrying the fresh prepared step — its dynamics included — the diagnosis recommendation, the group framing per `group_framing`, the recovery-local scenario view, the grown attempt history, the step's own window built from its declared tries and the fresh identity, and `memory`; every candidate execution of the row resolves the dynamic values inside run_step_code as on every path; the candidate executes immediately on the current page inside the regeneration loop; the returned result validates; the two-dimension compliance gate guards the write-back; the captures publish through `memory` at the step's acceptance; the cache stores the step under the fresh identity; update that step occurrence's instruction in the local scenario and trace views before the next row request; report on_healing_started and on_healed for the recovered step; a structured log record names the diagnosis and the row composition
       6. A repeat failure of a row step — an `IncurableStepError` from regeneration — updates the active failure to that row occurrence's fresh `PreparedStep`, step type, fresh identity, grown row attempt history and underlying error; mark that occurrence failed in the local trace view, preserving its freshly prepared instruction. Then re-enter a fresh diagnosis and cycle from step 1 with those facts, while cycles remain. The caller's stored traces and scenario records are not rewritten
       7. On success return the healed cached step of the failed step — the group continues normally
 

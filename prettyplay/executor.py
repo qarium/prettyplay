@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from functools import partial
 from typing import TYPE_CHECKING, NoReturn
 
 from .cache import CachedStep, RunBudgets, StepCache, StepIdentity, normalize_step_text
@@ -121,7 +122,7 @@ class StepExecutor:
         group: StepGroup | None = None,
         tries: int | None = None,
         delay: float | None = None,
-        vars: dict[str, str] | None = None,
+        vars: dict[str, object] | None = None,
         scope: str | None = None,
     ) -> None:
         """Run one step through the full cycle.
@@ -145,9 +146,12 @@ class StepExecutor:
             delay: the declared quiet start pause in seconds; ``None`` — no
                 pause; passes quietly before the render and the started
                 event.
-            vars: the validated call-local string inputs passed by the
-                facade/group methods; rendered into the step's
-                ``PreparedStep`` and never published to memory.
+            vars: the validated call-local inputs passed by the
+                facade/group methods — values of any type as passed;
+                rendered into the step's ``PreparedStep`` and never
+                published to memory. A dynamic reference resolves its
+                current value inside every execution of the step's code —
+                the cached replay included.
             scope: the step scope of the call — ``None`` or the empty
                 string addresses unscoped; carried by the facade methods
                 (their ``_scope`` after ring-1 validation) or the group
@@ -219,7 +223,20 @@ class StepExecutor:
                     },
                 )
                 try:
-                    result = settle(run_step_code, cached.code, page, window)
+                    # the replay closure carries the dynamic inputs — every settle
+                    # re-execution resolves the current values anew (callables fire
+                    # per execution, memory reads the latest capture)
+                    result = settle(
+                        partial(
+                            run_step_code,
+                            dynamics=prepared.dynamics or None,
+                            vars=prepared.inputs or None,
+                            memory=self._memory,
+                        ),
+                        cached.code,
+                        page,
+                        window,
+                    )
                     captures = validate_step_result(prepared, result)
                 except Exception as error:  # the replay failed or its result violated the contract — the mode reacts
                     traced = self._replay_failure(

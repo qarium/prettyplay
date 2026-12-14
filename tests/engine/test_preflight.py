@@ -54,12 +54,57 @@ class TestPreflightEmptyInputs:
 
 
 class TestPreflightContract:
-    """Contract tests: the signature of the gate routine."""
+    """Contract tests: the signature of the gate routine and the fixed wording of its dynamic violations."""
 
     def test_signature_matches_contract(self) -> None:
         parameters = list(inspect.signature(check_step_code).parameters.values())
 
-        assert [parameter.name for parameter in parameters] == ["code"]
+        assert [parameter.name for parameter in parameters] == ["code", "dynamic_names"]
+        assert parameters[1].kind == inspect.Parameter.KEYWORD_ONLY
+        assert parameters[1].default == ()
+
+    def test_undeclared_dynamics_violation_text(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n'
+
+        assert check_step_code(code) == (
+            "preflight violation: the step declares no dynamic inputs — the code must not name DYNAMICS"
+        )
+
+    def test_unread_dynamic_input_violation_text(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            "preflight violation: the dynamic input 'otp' is never read — read it as DYNAMICS[\"otp\"]"
+        )
+
+    def test_read_form_violation_text(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS.get("otp"))\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            'preflight violation: the name DYNAMICS is read only as DYNAMICS["name"] with a literal declared name'
+        )
+
+    def test_undefined_dynamic_input_violation_text(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#x", DYNAMICS["code"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            "preflight violation: undefined dynamic input 'code' — the step declares 'otp'"
+        )
+
+    def test_rebinding_violation_text(self) -> None:
+        code = "DYNAMICS = {}\n\n\ndef step(page) -> None:\n    del DYNAMICS\n"
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            "preflight violation: DYNAMICS is supplied by the runtime — never assign or delete it"
+        )
+
+    def test_definition_violation_text(self) -> None:
+        code = 'def step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            "preflight violation: define DYNAMICS exactly once at module level as the empty dict literal — "
+            "DYNAMICS = {} — the runtime fills it before every execution"
+        )
 
 
 class TestPreflightPasses:
@@ -300,3 +345,209 @@ class TestPreflightBlocks:
 
         with mock.patch.object(preflight_module.ast, "walk", side_effect=walk):
             assert check_step_code(VALID_CODE) is None
+
+
+READ_FORM_VIOLATION = (
+    'preflight violation: the name DYNAMICS is read only as DYNAMICS["name"] with a literal declared name'
+)
+REBINDING_VIOLATION = "preflight violation: DYNAMICS is supplied by the runtime — never assign or delete it"
+NO_DECLARATION_VIOLATION = "preflight violation: the step declares no dynamic inputs — the code must not name DYNAMICS"
+DEFINITION_VIOLATION = (
+    "preflight violation: define DYNAMICS exactly once at module level as the empty dict literal — "
+    "DYNAMICS = {} — the runtime fills it before every execution"
+)
+
+
+class TestPreflightDynamicsDeclaration:
+    """Logic tests: the code's DYNAMICS usage must match the dynamic inputs the sentence declares."""
+
+    def test_declared_inputs_defined_and_read_pass(self) -> None:
+        code = (
+            "DYNAMICS = {}\n"
+            "\n"
+            "\n"
+            "def step(page) -> None:\n"
+            '    page.get_by_label("Code").fill(DYNAMICS["otp"])\n'
+            '    page.get_by_label("Email").fill(DYNAMICS["email"])\n'
+        )
+
+        assert check_step_code(code, dynamic_names=["otp", "email"]) is None
+
+    def test_annotated_empty_definition_passes(self) -> None:
+        code = 'DYNAMICS: dict = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) is None
+
+    def test_read_through_a_local_alias_passes(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    otp = DYNAMICS["otp"]\n    page.fill("#otp", otp)\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) is None
+
+    def test_one_input_read_twice_passes(self) -> None:
+        code = (
+            "DYNAMICS = {}\n"
+            "\n"
+            "\n"
+            "def step(page) -> None:\n"
+            '    page.fill("#otp", DYNAMICS["otp"])\n'
+            '    page.fill("#otp-confirm", DYNAMICS["otp"])\n'
+        )
+
+        assert check_step_code(code, dynamic_names=["otp"]) is None
+
+    def test_a_qualified_call_input_key_passes(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["vars.otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["vars.otp"]) is None
+
+    def test_the_bare_name_of_a_qualified_declaration_is_undefined(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["vars.otp"]) == (
+            "preflight violation: undefined dynamic input 'otp' — the step declares 'vars.otp'"
+        )
+
+    def test_an_unread_qualified_input_names_its_key(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n'
+
+        assert check_step_code(code, dynamic_names=["vars.otp"]) == (
+            "preflight violation: the dynamic input 'vars.otp' is never read — read it as DYNAMICS[\"vars.otp\"]"
+        )
+
+    def test_one_name_through_both_sources_is_read_through_both_keys(self) -> None:
+        code = (
+            "DYNAMICS = {}\n"
+            "\n"
+            "\n"
+            "def step(page) -> None:\n"
+            '    page.get_by_text(DYNAMICS["item"]).fill(DYNAMICS["vars.item"])\n'
+        )
+
+        assert check_step_code(code, dynamic_names=["item", "vars.item"]) is None
+
+    def test_one_source_of_a_name_left_unread_is_a_violation_naming_its_key(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#item", DYNAMICS["item"])\n'
+
+        assert check_step_code(code, dynamic_names=["item", "vars.item"]) == (
+            "preflight violation: the dynamic input 'vars.item' is never read — read it as DYNAMICS[\"vars.item\"]"
+        )
+
+    @pytest.mark.parametrize(
+        "code",
+        [
+            'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.locator("#x").click()\n',
+            'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n',
+            'def step(page) -> None:\n    page.fill("#x", DYNAMICS["otp"])\n',
+            'def step(page) -> None:\n    DYNAMICS = {}\n    page.locator("#x").click()\n',
+            "DYNAMICS: dict = {}\n\n\ndef step(page) -> None:\n    page.locator('#x').click()\n",
+            "DYNAMICS |= {}\n\n\ndef step(page) -> None:\n    page.locator('#x').click()\n",
+        ],
+    )
+    def test_a_step_without_declarations_must_not_name_dynamics(self, code: str) -> None:
+        assert check_step_code(code) == NO_DECLARATION_VIOLATION
+
+    def test_an_unread_declared_input_is_a_violation(self) -> None:
+        code = (
+            "DYNAMICS = {}\n"
+            "\n"
+            "\n"
+            "def step(page) -> None:\n"
+            '    page.get_by_label("Code").fill(DYNAMICS["otp"])\n'
+            '    page.get_by_label("Email").fill("alex@example.com")\n'
+        )
+
+        assert check_step_code(code, dynamic_names=["otp", "email"]) == (
+            "preflight violation: the dynamic input 'email' is never read — read it as DYNAMICS[\"email\"]"
+        )
+
+    def test_several_unread_declared_inputs_are_listed(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp", "email", "note"]) == (
+            "preflight violation: the dynamic inputs 'email', 'note' are never read — read each as DYNAMICS[\"name\"]"
+        )
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            '    page.fill("#otp", DYNAMICS.get("otp"))\n',
+            '    page.fill("#otp", DYNAMICS.get("otp", "000000"))\n',
+            "    for name in DYNAMICS:\n        page.fill('#otp', name)\n",
+            "    values = DYNAMICS\n    page.fill('#otp', str(values))\n",
+            "    page.fill('#otp', str(len(DYNAMICS)))\n",
+            '    name = "otp"\n    page.fill("#otp", DYNAMICS[name])\n',
+            "    page.fill('#otp', str(DYNAMICS))\n",
+        ],
+    )
+    def test_every_other_read_form_is_a_violation(self, body: str) -> None:
+        code = "DYNAMICS = {}\n\n\ndef step(page) -> None:\n" + body
+
+        compile(code, "<preflight-test>", "exec")
+
+        assert check_step_code(code, dynamic_names=["otp"]) == READ_FORM_VIOLATION
+
+    def test_an_undeclared_name_is_a_violation(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.get_by_label("Code").fill(DYNAMICS["code"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == (
+            "preflight violation: undefined dynamic input 'code' — the step declares 'otp'"
+        )
+
+    def test_the_undefined_violation_lists_every_declared_input(self) -> None:
+        code = 'DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["code"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp", "email"]) == (
+            "preflight violation: undefined dynamic input 'code' — the step declares 'otp', 'email'"
+        )
+
+    @pytest.mark.parametrize(
+        "definition",
+        [
+            "",
+            'DYNAMICS = {"otp": "000000"}\n',
+            "DYNAMICS = dict()\n",
+            "DYNAMICS: dict\n",
+            "DYNAMICS = {}\nDYNAMICS = {}\n",
+        ],
+    )
+    def test_the_definition_is_the_single_empty_dict_literal(self, definition: str) -> None:
+        code = f'{definition}\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        compile(code, "<preflight-test>", "exec")
+
+        assert check_step_code(code, dynamic_names=["otp"]) == DEFINITION_VIOLATION
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "    DYNAMICS = {}\n",
+            "    global DYNAMICS\n    DYNAMICS = {}\n",
+            '    DYNAMICS["otp"] = "000000"\n',
+            '    del DYNAMICS["otp"]\n',
+            "    DYNAMICS |= {}\n",
+        ],
+    )
+    def test_the_channel_is_never_rebound(self, body: str) -> None:
+        code = "DYNAMICS = {}\n\n\ndef step(page) -> None:\n" + body + '    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        compile(code, "<preflight-test>", "exec")
+
+        assert check_step_code(code, dynamic_names=["otp"]) == REBINDING_VIOLATION
+
+    def test_a_chained_module_level_assignment_is_a_rebinding(self) -> None:
+        code = 'copy = DYNAMICS = {}\n\n\ndef step(page) -> None:\n    page.fill("#otp", DYNAMICS["otp"])\n'
+
+        assert check_step_code(code, dynamic_names=["otp"]) == REBINDING_VIOLATION
+
+    def test_the_earliest_mismatch_in_source_order_wins(self) -> None:
+        early = '    page.fill("#otp", DYNAMICS.get("otp"))\n'
+        late = '    page.fill("#x", DYNAMICS["code"])\n'
+
+        assert (
+            check_step_code("DYNAMICS = {}\n\n\ndef step(page) -> None:\n" + early + late, dynamic_names=["otp"])
+            == READ_FORM_VIOLATION
+        )
+        assert (
+            check_step_code("DYNAMICS = {}\n\n\ndef step(page) -> None:\n" + late + early, dynamic_names=["otp"])
+            == "preflight violation: undefined dynamic input 'code' — the step declares 'otp'"
+        )

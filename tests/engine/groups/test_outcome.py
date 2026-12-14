@@ -4,6 +4,7 @@ import pydantic
 import pytest
 from prettyplay.cache import StepIdentity
 from prettyplay.engine.groups import GroupStepOutcome
+from prettyplay.engine.renderer import StepMemory, render_step
 
 
 def _identity(normalized_text: str = "fill the email field") -> StepIdentity:
@@ -111,6 +112,9 @@ class TestGroupStepOutcomeContract:
         assert record.vars == {}
         assert isinstance(record.vars, dict)
 
+    def test_vars_annotation_is_any_typed(self) -> None:
+        assert GroupStepOutcome.model_fields["vars"].annotation == dict[str, object]
+
     def test_render_is_exposed_on_the_facade_type(self) -> None:
         assert callable(GroupStepOutcome.render)
 
@@ -188,3 +192,20 @@ class TestGroupStepOutcomeLogic:
         assert record.outcome == ""
         assert record.url_before == ""
         assert record.url_after == ""
+
+    def test_group_trace_records_any_typed_vars_verbatim(self) -> None:
+        """A group step executed with a callable input records it verbatim — never rendered."""
+
+        def fake_engine_step(sentence: str, vars: dict[str, object]) -> GroupStepOutcome:
+            # the executor's trace discipline: one record per executed group step, vars = prepared.inputs
+            prepared = render_step(sentence, "action", StepMemory(), vars)
+
+            return _outcome(sentence=sentence, instruction=prepared.instruction, vars=prepared.inputs)
+
+        def sentinel() -> str:
+            return "111"
+
+        trace = fake_engine_step("fill the email field", {"otp": sentinel})
+
+        assert trace.vars["otp"] is sentinel  # the callable kept by identity, never invoked or stringified
+        assert "otp" not in trace.render()  # the three-line render never touches vars — no request leakage

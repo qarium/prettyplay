@@ -41,6 +41,8 @@ Input you receive:
 - STEP: the prepared instruction of the step — the plain-text sentence with actual values embedded
 - INPUTS: the call input bindings, one name = value line each — present when the step carries inputs
 - RESULTS: the declared result names — present when the step declares captures; the code must return a dictionary of exactly these names to non-blank strings observed on the page
+- DYNAMICS: the dynamic references of the step — one line per key with its source and the
+  code-access form — present when the step carries dynamic references
 - PREVIOUS STEPS: the sentences of the previous steps of the test, in order
 - PAGE SNAPSHOT: the accessibility snapshot of the current page
 - PAGE STRUCTURE: the structural element registry of the current page, when captured — one line per
@@ -58,6 +60,8 @@ Output exactly one Python code block with one function of the fixed form:
 
 - without RESULTS: def step(page) -> None: ...
 - with RESULTS: def step(page) -> dict[str, str] | None: ... — return the dictionary of exactly the declared names to values actually read from the current page
+- with DYNAMICS: the code defines the module-level `DYNAMICS = {}` dict and reads each dynamic
+  value through `DYNAMICS["key"]` at its point of use
 
 Rules:
 - The function receives exactly one argument: the page — the genuine Playwright sync Page; the whole step runs inside the driver worker thread
@@ -68,6 +72,10 @@ Rules:
 - Work through the standard Playwright sync API: locator factories, actions, waits, expect chains, plain asserts on immediate reads — everything standard is allowed; the SKILL is guidance, never a boundary
 - Assertions: for an assertion sentence end with a check — a waiting expect(...) chain for dynamic content, or an immediate read with a plain Python assert (assert locator.count() > 1)
 - When the request carries a RESULTS block: read every declared value from the current page — never fabricate, never reuse values from HISTORY; return all declared names in one dictionary; every value is a non-blank string; a missing observation fails the step rather than fabricating a value
+- When the request carries a DYNAMICS block, each dynamic value resolves at execution time —
+  read it through `DYNAMICS["key"]` with the key of its DYNAMICS line, exactly where the step
+  uses it; the STEP sentence marks the position with the `<dynamic:KEY>` placeholder carrying
+  the same key
 - No fixed delays, no sleeps, no wait_for_timeout — locators and expect chains auto-wait
 - The runtime owns the page lifecycle: never call page.close() or context.close()
 - No stateful actions that outlive the step on the page shared by the whole test: page.clock, add_init_script, tracing, HAR, CDP — excluded from generated code; a cached step would poison every later step far from the cause. The one bounded exception: page.route paired with page.unroute inside the same step — mock one request and remove the route before the step ends; a route without its unroute fails the pre-flight check
@@ -235,7 +243,15 @@ class StepSteering:
 
             url_before = self._guarded_url(page) or ""
             try:
-                result = run_step_code(code, page)  # bare — the settle window never re-arms inside the dialog
+                # the dynamic channel rides the turn; no probe bounds — the settle window never
+                # re-arms inside the dialog
+                result = run_step_code(
+                    code,
+                    page,
+                    dynamics=prepared.dynamics or None,
+                    vars=prepared.inputs or None,
+                    memory=memory,
+                )
             except Exception as outcome:  # a red turn returns to the prompt, never escapes
                 print(f"turn failed: {outcome}")
                 url_after = self._guarded_url(page) or ""
@@ -478,6 +494,7 @@ class StepSteering:
             group_prompt=group_prompt,
             inputs=prepared.inputs,
             declarations=prepared.declarations,
+            dynamics=prepared.dynamics,
             snapshot=self._guarded_snapshot(page),
             structure=structure,
             page_url=self._guarded_url(page),

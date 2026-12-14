@@ -11,26 +11,61 @@ Usages:
 
 Annotations: |
   Use `conventions` for code writing rules and testing.
-  Use `jinja` for the Jinja environment, the `{% var %}` capture extension, the namespaces, the missing-value policy, the addressing render.
+  Use `jinja` for the Jinja environment, the `{% var %}` capture extension, the `{% dynamic %}` reference extension, the namespaces, the missing-value policy, the addressing render.
   Use `taxonomy` from Imports for the base failure kind the authoring errors raise.
 
   The step-sentence preparation of prettyplay: rendering a step sentence from a snapshot of the test memory and the call inputs into a plain-text instruction with capture declarations and the addressing text of the step, the per-test memory of captured observations, and the deterministic validation of returned step results.
   Rendering is pure preparation — no browser, no LLM, no page access: everything happens before execution; authoring errors surface here, before any code runs.
   The memory belongs to one test execution: it survives navigation, never crosses tests, and publishes only validated captures after full acceptance.
   Substituted values are data, never templates: a captured string containing `{{ x }}` stays literal; automatic HTML escaping is off; both texts are plain text.
+  The tag machinery is one family: one extension set owns both tag kinds — the `{% var %}` capture declaration and the `{% dynamic %}` runtime reference. The `{% static expr %}` tag is the plain interpolation in tag form: any Jinja expression, its value rendered into both texts exactly as `{{ expr }}` places it — no marker, no binding, the same address. A dynamic reference is a read, never a capture: the value never enters either text of the render; availability is a render-time check naming the reference and its source; the instruction carries a delimited value-independent placeholder at the tag position while the addressing text keeps the tag source verbatim — the cache address never depends on the value.
+  Call inputs (vars) accept values of any type: static interpolation stringifies through Jinja as it always did; a dynamic reference hands the value to the execution-time channel as-is — an int stays an int, a callable is never invoked here. Memory captures remain strings. Every binding carries the shape of its value as observed at render — a type name, dict with its string key names (the first twelve), list, None or callback — the metadata the requests carry in the value's place; a shape never holds a value.
   The prepared instruction is the single text every LLM request and every raised failure carries for a step; the addressing text — the second text of the same render — is the addressing artifact the caller builds the cache identity from and the ready layer every event and log record names the step by: values embedded, capture tags kept.
 
 ---
 
-"PreparedStep(instruction: str, addressing_text: str, inputs: dict[str, str], declarations: list[str])":
+"DynamicBinding(name: str, source: str, shape: str)":
+  location: render.py
+  annotations: |
+    One dynamic reference reached during one render — the unit the render product carries,
+    requests render and the execution-time resolution consumes.
+
+    `name`: the referenced name — a call input name when `source` is vars, a memory capture
+    name when `source` is memory.
+    `source`: one of the closed set vars, memory — the namespace the name resolves against.
+    `shape`: the shape of the referenced value as observed at render — a type name, dict with
+    its string key names, list, None or callback; metadata the requests carry instead of the
+    value, never a value itself.
+    The runtime key of the reference — the name it occupies in the DYNAMICS channel of the step
+    code: vars. plus the name for a call input, the bare name for a memory capture — the
+    canonical body of the tag. The typed fields stay the carrier of the reference; the string
+    exists only where step code reads the channel. The two key shapes never collide: a capture
+    name is a single Jinja identifier.
+
+    Requirements:
+    - pydantic v2, kw_only, empty defaults (see `conventions`)
+    - Immutable data carrier: produced by `render_step` once per preparation
+  properties:
+    "name -> str": |
+      The referenced name.
+    "source -> str": |
+      The namespace label: vars or memory.
+    "shape -> str": |
+      The shape of the referenced value — a type name, never a value.
+    "key -> str": |
+      The runtime key — vars. plus the name for a call input, the capture name for a memory
+      reference; a plain computed property, never a model field.
+
+"PreparedStep(instruction: str, addressing_text: str, inputs: dict[str, object], declarations: list[str], dynamics: list[DynamicBinding])":
   location: render.py
   annotations: |
     The render product of one step sentence — what the whole agent cycle works with after preparation.
 
-    `instruction`: the prepared plain-text instruction — the rendered sentence with actual values embedded, capture tags stripped; what generation requests receive and failures carry.
-    `addressing_text`: the addressing text — the same rendered sentence with actual values embedded and the reached capture tags kept verbatim; what the caller builds the cache identity from.
-    `inputs`: the call-local input bindings of this step (vars), empty when none — separate from memory, never establishing memory.
+    `instruction`: the prepared plain-text instruction — the rendered sentence with actual values embedded, capture tags stripped and dynamic references carried as delimited placeholders; what generation requests receive and failures carry.
+    `addressing_text`: the addressing text — the same rendered sentence with actual values embedded, the reached capture tags and dynamic tag sources kept verbatim; what the caller builds the cache identity from.
+    `inputs`: the call-local input bindings of this step (vars), values of any type as passed — a callable stays uninvoked here; empty when none — separate from memory, never establishing memory.
     `declarations`: the names of the capture tags reached during rendering, in execution order; empty — the step has no memory writes.
+    `dynamics`: the dynamic references reached during rendering, in first-reach order; empty — the step has no runtime reads.
 
     Requirements:
     - pydantic v2, kw_only, empty defaults (see `conventions`)
@@ -38,17 +73,28 @@ Annotations: |
     - Both texts observe one snapshot and one set of branch decisions — they never disagree about a value or a branch
   properties:
     "instruction -> str": |
-      The prepared plain-text instruction with actual values embedded, capture tags stripped.
+      The prepared plain-text instruction with actual values embedded, capture tags stripped,
+      dynamic references as delimited placeholders.
     "addressing_text -> str": |
-      The addressing text: the rendered sentence with actual values embedded and the reached capture tags kept verbatim; the addressing artifact the caller derives the step identity from.
-    "inputs -> dict[str, str]": |
-      The call-local input bindings of this step; empty — none.
+      The addressing text: the rendered sentence with actual values embedded and the reached
+      capture tags and dynamic tag sources kept verbatim; the addressing artifact the caller
+      derives the step identity from.
+    "inputs -> dict[str, object]": |
+      The call-local input bindings of this step, values of any type as passed; empty — none.
     "declarations -> list[str]": |
       The reached capture-tag names, in execution order; empty — no memory writes.
+    "dynamics -> list[DynamicBinding]": |
+      The reached dynamic references, in first-reach order; at most one binding per source and
+      name — one name reached through both sources yields two bindings; empty — no runtime reads.
     "has_declarations -> bool": |
       Whether the step declared any result captures.
+    "dynamic_names -> list[str]": |
+      The runtime keys of the declared dynamic inputs of the step, in first-reach order —
+      vars. plus the input name for a call input, the capture name for a memory reference —
+      the declaration the pre-flight gate checks the step code against; empty — the step
+      declares none.
 
-"render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, str] | None) -> prepared: PreparedStep":
+"render_step(text: str, step_type: str, memory: StepMemory, vars: dict[str, object] | None) -> prepared: PreparedStep":
   location: render.py
   annotations: |
     Render one step sentence from a snapshot of memory and call inputs into a `PreparedStep` — the render point of every step execution and every recovery re-invocation.
@@ -56,22 +102,26 @@ Annotations: |
     `text`: the raw step sentence as written by the engineer — the template source, verbatim.
     `step_type`: action or assertion — an assertion with reached capture declarations is an authoring error.
     `memory`: the test memory — the render reads its snapshot; the step's own new captures stay invisible to its template.
-    `vars`: the call-local string inputs; None — none. `vars` is a reserved namespace beside memory: neither overwrites the other.
+    `vars`: the call-local inputs, values of any type; None — none. `vars` is a reserved namespace beside memory: neither overwrites the other.
     `prepared`: the render product — the instruction and the addressing text of one render.
 
     Algorithm:
     1. Take the snapshot: the `StepMemory` snapshot plus `vars` (None — empty); standard Jinja scope applies, ordinary set stays local to the template
-    2. Compile through the Jinja environment of `jinja`: StrictUndefined, autoescape=False, the `{% var %}` extension
+    2. Compile through the Jinja environment of `jinja`: StrictUndefined, autoescape=False, the `{% var %}`, `{% static %}` and `{% dynamic %}` tags of one family
     3. Render: a reached capture tag records its name and renders to empty text in the instruction while its tag source stays in the addressing text; a duplicate name within one render fails as an authoring error; the reserved name `vars` and non-Jinja-identifier capture names fail as authoring errors
     4. An unavailable name fails ordinary interpolation with the unavailable name in the message; author-written default and is defined keep standard behavior
-    5. `step_type` assertion with non-empty declarations — the authoring error: capture declarations are invalid in expect; an inactive branch declares nothing
-    6. Build and return `PreparedStep` — instruction (the tag-stripped rendered text), addressing_text (the rendered sentence keeping the reached capture tags verbatim), inputs (`vars`), declarations — one render produces both texts per the addressing render of `jinja`
+    5. A reached `{% dynamic X %}` tag parses per the grammar of `jinja`: a single Jinja identifier, the vars. prefix selecting the inputs namespace; valid in both step kinds; a repeated reference of one name and source within one render is allowed — it is a read, not a slot
+    6. Dynamic availability is a render-time check against the same snapshot: an absent `vars` entry or an unpublished memory capture raises the loud authoring error naming the reference and its source — before any page, cache or LLM involvement
+    7. The dynamic value is never rendered: the instruction carries the delimited value-independent placeholder <dynamic:KEY> at the tag position — KEY the runtime key of the reference, vars.-qualified for a call input, bare for a memory capture; the addressing text keeps the tag source verbatim; the binding records name and source in first-reach order, one binding per source and name — one name may arrive from both sources within one render; an inactive branch contributes no binding
+    8. Static interpolation — `{{ expr }}` and its `{% static expr %}` tag form — stringifies any-typed values through Jinja as today; captures stay strings
+    9. `step_type` assertion with non-empty declarations — the authoring error: capture declarations are invalid in expect; an inactive branch declares nothing; dynamic references stay valid in expect
+    10. Build and return `PreparedStep` — instruction (the tag-stripped rendered text), addressing_text (the rendered sentence keeping the reached capture and dynamic tags verbatim), inputs (`vars`), declarations, dynamics — one render produces both texts per the addressing render of `jinja`
 
     Requirements:
     - All authoring errors raise the loud actionable `PrettyplayError` naming the problem and the offending name — before any step-code execution; this renderer never opens or touches the page
     - Substituted data is never rendered again; the instruction is plain text
     - A same-step read observes the previous value or fails — new captures publish only after acceptance
-    - The instruction and the addressing text come from one render: the same values, the same branch decisions — an inactive branch contributes neither declarations nor addressing-text tags
+    - The instruction and the addressing text come from one render: the same values, the same branch decisions — an inactive branch contributes neither declarations, nor dynamics, nor addressing-text tags
 
     Constraints:
     - No browser, LLM or page access; no mutation of `memory` — the snapshot is read-only
@@ -132,4 +182,9 @@ Annotations: |
 Author: Goga
 CreatedAt: 08/10/26
 Description: |
-  The step-sentence preparation of prettyplay: rendering Jinja step templates with the `{% var %}` capture extension from a snapshot of memory and call inputs into prepared instructions with input bindings and result declarations — carrying both texts of one render, the instruction and the addressing text — the per-test memory of captured observations with atomic publication, and the deterministic validation of returned step results.
+  The step-sentence preparation of prettyplay: rendering Jinja step templates with the `{% var %}`
+  capture and `{% dynamic %}` reference extensions of one family from a snapshot of memory and
+  any-typed call inputs into prepared instructions with input bindings, result declarations and
+  dynamic bindings — carrying both texts of one render, the instruction and the addressing text —
+  the per-test memory of captured observations with atomic publication, and the deterministic
+  validation of returned step results.

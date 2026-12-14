@@ -46,8 +46,9 @@ run? [y/N] y
   `send_structure` captures it (a failed read degrades to no PAGE STRUCTURE block), the
   current page URL and the grown attempt history
   as the HISTORY block — record 0 anchors the original failure
-- The banner and every guided request carry the prepared instruction — with INPUTS and RESULTS blocks when the
-  step carries inputs or declarations; the model never sees raw Jinja
+- The banner and every guided request carry the prepared instruction — with INPUTS, RESULTS and
+  DYNAMICS blocks when the step carries inputs, declarations or dynamic references; the model never
+  sees raw Jinja
 - A green turn: execute → validate the returned result (a violation is a red turn with the deterministic text) →
   the compliance gate → the captures publish to the test memory together with the write-back; a rejected, failed
   or gate-blocked turn publishes nothing
@@ -62,6 +63,11 @@ run? [y/N] y
   re-execution loop, the settle window does not re-arm inside the dialog
 - `quit`, EOF (Ctrl+D), SIGINT (Ctrl+C) and an unreadable stdin (a captured CI stream) end
   the dialog and the original terminal failure propagates — nothing hangs
+- a step with dynamic references carries its DYNAMICS block in every guided request — keys,
+  sources, value shapes and access forms only; the executed candidate reads the current values through the
+  module `DYNAMICS` dict, resolved fresh inside `run_step_code` per turn execution; the banner
+  shows the prepared instruction, so a dynamic position appears as its `<dynamic:KEY>`
+  placeholder — never a resolved value
 
 A group step's guidance requests carry the group context — the group prompt and the
 group-marked previous steps; the banner is unchanged.

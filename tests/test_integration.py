@@ -18,6 +18,7 @@ from playwright.sync_api import Locator
 from prettyplay import BrowserConfig, PrettyPlay
 from prettyplay.cache import CachedStep, StepCache, StepIdentity, normalize_step_text
 from prettyplay.config import PrettyConfig, load_config
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.failures import IncurableStepError, ProductDefectError
 from prettyplay.llm import ComplianceFinding, FailureClassification, LLMProvider, ScenarioStep
 from prettyplay.llm._request import build_classification_fields, build_fields_text
@@ -136,6 +137,7 @@ class StubProvider(LLMProvider):
         group_prompt: str | None = None,
         inputs: dict[str, str] | None = None,
         declarations: list[str] | None = None,
+        dynamics: list[DynamicBinding] | None = None,
         snapshot: str = "",
         structure: str = "",
         page_url: str | None = None,
@@ -199,6 +201,7 @@ class StubProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str] | None = None,
         structure: str = "",
@@ -267,6 +270,7 @@ class ForbiddenProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str] | None = None,
         structure: str = "",
@@ -1560,6 +1564,7 @@ def test_scenario_records_carry_both_texts_and_events_carry_the_ready_layer(tmp_
         group_prompt=None,
         inputs={},
         declarations=[],
+        dynamics=[],
         snapshot="- button 'Войти'",
         structure=request["structure"],
         page_url="https://app.example.com",

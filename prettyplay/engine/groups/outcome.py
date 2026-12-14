@@ -20,8 +20,9 @@ class GroupStepOutcome(BaseModel):
             governed by the global polling settings.
         delay: the declared start pause of the step in seconds; None — no
             pause.
-        vars: the call-local input bindings of the step's original call —
-            the re-render input of the row mechanics.
+        vars: the call-local input bindings of the step's original call,
+            values of any type as passed — the re-render input of the row
+            mechanics; never rendered into the GROUP STEPS block.
         outcome: the execution outcome: passed or failed.
         url_before: the page URL read immediately before the step's
             execution.
@@ -39,7 +40,7 @@ class GroupStepOutcome(BaseModel):
     step_type: str = ""
     tries: int | None = None
     delay: float | None = None
-    vars: dict[str, str] = {}
+    vars: dict[str, object] = {}
     outcome: str = ""
     url_before: str = ""
     url_after: str = ""

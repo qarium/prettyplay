@@ -44,11 +44,14 @@ Every lifecycle, generation and healing event (`on_step_started`,
 `on_step_passed`, `on_step_failed`, `on_step_verdict`, `on_step_finished`,
 `on_generation_started`, `on_healing_started`, `on_healed`) carries the
 ready layer in `step_text` — the rendered sentence with current values
-embedded and the capture tags kept verbatim
-(`Save the title into {% var title %}`): the same text the cache identity
+embedded and the capture tags — and `{% dynamic … %}` reference tags — kept
+verbatim (`Save the title into {% var title %}`, `Fill {% dynamic vars.otp %}`):
+the same text the cache identity
 addresses by, destination markers included. The LLM request STEP block
-alone carries the instruction with the capture tags stripped — its RESULTS
-block declares the destinations. A step whose template never rendered (an
+alone carries the instruction with the capture tags stripped and the dynamic
+positions marked as `<dynamic:KEY>` placeholders — its RESULTS
+block declares the destinations, its DYNAMICS block the runtime references.
+A step whose template never rendered (an
 authoring error) carries the authored template — the only layer that
 exists. The `on_step_failed` error can also contain the rendered
 instruction.
@@ -120,11 +123,12 @@ carry stable `event` identifiers and structured context for filtering:
 are a tuple of names and dictionaries are copied snapshots. The quiet
 `verdict_skipped` WARNING carries `instruction` and `reason=llm_unavailable`;
 `cache_sweep_failed` carries `cleanup` and keeps its original traceback.
-The example's console formatter displays the existing message alone for the
-five execution-context events above: code, inputs, declarations and captures
-are not repeated in an escaped `| key=value` suffix. Structured fields remain
-on the `LogRecord` for other handlers. Lifecycle events, timings and warnings
-keep their contextual suffix; custom formatters control their own display.
+A readable console formatter keyed on the `event` identifier displays the
+existing message alone for the five execution-context events above: code,
+inputs, declarations and captures are not repeated in an escaped
+`| key=value` suffix. Structured fields remain on the `LogRecord` for other
+handlers. Lifecycle events, timings and warnings keep their contextual suffix;
+custom formatters control their own display.
 These records remain log-only. The engine writes log-only
 timing records at INFO: `generation_request` (step_text, request_ms — the
 provider call alone) and `step_execution` (step_text, attempt,
@@ -156,7 +160,13 @@ integrators display it verbatim.
 !!! warning
     Never log secrets, credentials, tokens or sensitive personal data. Step
     sentences, call-local `vars` and captured page values can appear in LLM
-    prompts, logs, errors and hooks.
+    prompts, logs, errors and hooks. Values read through `{% dynamic %}` stay
+    out of records and payloads on their own — they resolve at execution and
+    render as `<dynamic>`. The exception is the error of a failed comparison:
+    its text may quote the value, and that text rides the attempt history and
+    the failure log, reaching the `on_step_failed` error field when the
+    failure is terminal (see
+    [Writing steps](../guides/writing-steps.md#dynamic-references-values-that-resolve-at-execution)).
 
 ## Rules
 

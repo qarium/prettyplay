@@ -65,8 +65,9 @@ with PrettyPlay("login-flow") as t:
   namespace of one page object; keyword-only, `None` — unscoped; see
   [The step scope](#the-step-scope-_scope)
 - These parameters and `vars` are keyword-only and accepted by both step kinds; invalid
-  values (zero or negative `tries`, negative `delay`, a malformed `_scope`)
-  fail loudly at the call — before any page or LLM involvement
+  values (zero or negative `tries`, negative `delay`, a malformed `_scope`, a
+  `vars` that is not a mapping) fail loudly at the call — before any page or
+  LLM involvement
 
 ## Templates and step memory
 
@@ -82,21 +83,90 @@ t.expect("The page shows {{ name }}")
 t.step("Enter {{ vars.code }}", vars={"code": "A1"})
 ```
 
-`vars` is a separate namespace for call-local string inputs and is reserved as
+`vars` is a separate namespace for call-local inputs — values of any type
+pass through (see [Dynamic references](#dynamic-references-values-that-resolve-at-execution)) — and is reserved as
 a capture name. Captures last until this test ends, including across page
 navigation. An `expect` may read captures but cannot declare one. Use Jinja's
 `raw` block when a sentence must contain literal template markers.
+
+`{% static vars.code %}` is the same static interpolation written as a tag —
+an exact synonym of `{{ vars.code }}`: any Jinja expression, its value
+entering the sentence and the cache address. It reads symmetrically next to
+`{% dynamic %}` in a sentence that mixes both kinds.
 
 Steps address the cache by their rendered sentence: `{{ name }}`
 interpolations substitute the actual values from memory and `vars`, so the
 same template with different values is a different step — no cross-value
 replay. Active `{% var name %}` capture tags stay in the address verbatim —
 `Read {% var a %}` and `Read {% var x %}` are different steps; a tag inside
-an inactive branch contributes nothing. Case and internal whitespace are
+an inactive branch contributes nothing. A `{% dynamic name %}` reference tag
+stays verbatim too — but keeps the address value-independent, so one template
+is one step across values (see below). Case and internal whitespace are
 significant — «Click Sign in» and «click  sign in » are different steps; a
 plain sentence and a template producing the exact same text share one step.
 The instruction sent to the LLM keeps the tag-stripped render — unchanged.
 See [Step cache](../reference/step-cache.md#addressing).
+
+## Dynamic references — values that resolve at execution
+
+Some values must not become part of the sentence at all: a one-time code
+fetched from a message, a token valid for one login, anything that changes
+between executions of the same step. The `{% dynamic %}` tag marks such a
+position. The value never enters the sentence or the cache address, and the
+runtime never writes it into a request block or a log record — it resolves
+freshly at every execution of the step's code.
+
+```python
+def fetch_otp():  # your code — invoked once per execution of the step
+    return read_last_sms()[-6:]
+
+
+t.step("enter the one-time code {% dynamic vars.otp %}", vars={"otp": fetch_otp})
+t.step("open the item named {% dynamic item %}")  # item — a capture published earlier
+```
+
+- Grammar: one Jinja identifier — `{% dynamic item %}` reads the published
+  capture `item`; `vars.` plus one identifier — `{% dynamic vars.otp %}` reads
+  the call input `otp`. Anything else — a dotted path, a string literal, a
+  filter — fails loudly at the call as an authoring error, exactly like a
+  malformed capture tag
+- The static counterpart is `{% static expr %}` — the plain `{{ expr }}`
+  interpolation written as a tag: any Jinja expression, its value entering the
+  sentence and the cache address; it binds nothing
+- Availability is checked at render time, before any page or cache
+  involvement, against the same data the plain interpolations read: a missing
+  name raises `PrettyplayError` naming the reference and its source — «the
+  dynamic reference 'vars.otp' is not a call input of this step», «the
+  dynamic reference 'item' is not a published capture of this test»
+- `vars` values pass through with any type — strings, numbers, objects; the
+  call validates only that `vars` is a mapping. A callable input is invoked
+  once per execution — first run, settle retry, cached replay — so every
+  execution observes the current value; a capture reference reads the latest
+  published capture. A callable referenced only through a static
+  `{{ vars.x }}` interpolation embeds its `str()` form instead — keep
+  callables behind the dynamic tag
+- The instruction sent to the LLM carries the position as `<dynamic:vars.otp>`,
+  and the request names the reference — never the value — in its `DYNAMICS`
+  block with the shape of the value and the access form `DYNAMICS["vars.otp"]`:
+  its type, the key names of a dict, or `callback`; the generated code
+  defines the module-level `DYNAMICS` dict and reads `DYNAMICS["vars.otp"]` at
+  its point of use (see [LLM providers](../reference/llm-providers.md#parity))
+- The key is what follows `{% dynamic ` in the tag: a call input occupies
+  `vars.` plus its name, a capture its bare name — so one name may serve as
+  both in one step, each read through its own key
+- The pre-flight check holds the code to the declaration before the step
+  reaches the page: every declared input must be read as
+  `DYNAMICS["key"]`, and no other form passes — `.get(...)`, iteration, an
+  undeclared key or an ignored input blocks the candidate and the retry
+  carries the violation
+- A callable that raises fails the step with an error naming its input. When
+  a step that compares the value fails, the page library's error text quotes
+  the value — that text rides the attempt history and the failure log, so
+  the engineer sees which value ran
+- Addressing is value-independent: the tag stays in the addressing text
+  verbatim, so one template is one cache entry across values — a cached step
+  replays with whatever the current value is, without a model call (see
+  [Step cache](../reference/step-cache.md#the-addressing-text))
 
 ## Step groups
 
@@ -126,6 +196,7 @@ sets it, per step or once per group:
 ```python
 # per step on the facade, outside any group
 t.step("open the dashboard", _scope="pages/dashboard")
+
 
 # once per block — inherited by every step of the group
 class LoginPage:
@@ -333,10 +404,17 @@ reads as a plain-language scenario. A failed step renders one structured
 message — the primary reason, the step and the full underlying error, the
 verdict — identical in the runner output, the log and the `on_step_failed`
 hook. Healing, cache writes and skipped writes are reported loudly through the
-same logger.
+same logger. Resolved dynamic values stay out of these records on their own:
+a dynamic input renders as `<dynamic>` in the inputs line and its event. The
+error text of a failed comparison is the exception — it may quote the value.
 
 ## Limitations
 
 !!! warning
     Step sentences land in the repository cache, the logs and the LLM
-    requests: never put secrets or personal data into a step.
+    requests: never put secrets or personal data into a step — values read
+    through `{% dynamic %}` included. They stay out of the sentence, the
+    cache address and the request blocks, but a failed comparison quotes the
+    value in its error text, which reaches the attempt history and the logs
+    (see
+    [Dynamic references](#dynamic-references-values-that-resolve-at-execution)).

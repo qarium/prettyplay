@@ -10,9 +10,10 @@ import pytest
 from prettyplay.config import PrettyConfig
 from prettyplay.engine.attempts import OUTCOME_FAILED_CHECK, OUTCOME_ORIGINAL, StepAttempt
 from prettyplay.engine.compliance import COMPLIANCE_PROMPT, check_step_compliance
-from prettyplay.engine.renderer import PreparedStep
+from prettyplay.engine.renderer import DynamicBinding, PreparedStep
 from prettyplay.failures import ComplianceVerdictError, LLMUnavailableError
 from prettyplay.llm import ComplianceFinding
+from prettyplay.llm._request import build_compliance_fields
 
 ENGINE_CODEMANIFEST = Path(__file__).resolve().parents[2] / "prettyplay" / "engine" / "CODEMANIFEST"
 
@@ -25,9 +26,15 @@ def prepared_step(
     instruction: str = "open the page",
     inputs: dict[str, str] | None = None,
     declarations: list[str] | None = None,
+    dynamics: list[DynamicBinding] | None = None,
 ) -> PreparedStep:
     """Build the render product the gate receives from the calling loops."""
-    return PreparedStep(instruction=instruction, inputs=inputs or {}, declarations=declarations or [])
+    return PreparedStep(
+        instruction=instruction,
+        inputs=inputs or {},
+        declarations=declarations or [],
+        dynamics=dynamics or [],
+    )
 
 
 class ComplianceStubProvider:
@@ -43,6 +50,31 @@ class ComplianceStubProvider:
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
+
+
+class ComposingStubProvider:
+    """Stub LLM port composing the verdict request through the shared builder, like both real ports."""
+
+    def __init__(self) -> None:
+        self.compliance_calls: list[dict[str, object]] = []
+        self.request_texts: list[str] = []
+
+    def check_instruction_compliance(self, **kwargs: object) -> list[ComplianceFinding]:
+        self.compliance_calls.append(dict(kwargs))
+        self.request_texts.append(
+            build_compliance_fields(
+                kwargs["user_instructions"],
+                kwargs["instruction"],
+                kwargs["step_type"],
+                kwargs["inputs"],
+                kwargs["declarations"],
+                kwargs["dynamics"],
+                kwargs["attempt_history"],
+                kwargs["structure"],
+                kwargs["code"],
+            )
+        )
+        return []
 
 
 class TestComplianceGateContract:
@@ -79,6 +111,18 @@ class TestComplianceGateContract:
         assert call["inputs"] == {"expected": "Details"}
         assert call["declarations"] == ["name"]
         assert "step_text" not in call  # the raw text channel is gone — the render product replaced it
+
+    def test_check_step_compliance_passes_dynamics_to_the_port(self) -> None:
+        provider = ComplianceStubProvider()
+        dynamics = [DynamicBinding(name="otp", source="vars"), DynamicBinding(name="item", source="memory")]
+        prepared = prepared_step("enter <dynamic:vars.otp>", inputs={"otp": "s3cret"}, dynamics=dynamics)
+
+        findings = check_step_compliance(GATE_CONFIG, provider, prepared, "action", STEP_CODE, [])
+
+        assert findings == []
+        call = provider.compliance_calls[0]
+        assert call["dynamics"] == dynamics  # the render product's bindings ride the verdict request
+        assert call["dynamics"] == prepared.dynamics
 
 
 class TestComplianceGateResilience:
@@ -264,6 +308,35 @@ class TestCheckStepComplianceLogic:
 
         assert findings == [finding]
 
+    def test_compliance_request_carries_dynamics_block(self) -> None:
+        """The gate request renders the DYNAMICS block after RESULTS — coherent with the generation request."""
+        provider = ComposingStubProvider()
+        prepared = prepared_step(
+            "enter <dynamic:vars.otp>",
+            inputs={"otp": "s3cret", "mode": "fast"},
+            declarations=["name"],
+            dynamics=[DynamicBinding(name="otp", source="vars")],
+        )
+
+        findings = check_step_compliance(GATE_CONFIG, provider, prepared, "action", STEP_CODE, [], "reg")
+
+        assert findings == []
+        assert len(provider.request_texts) == 1
+        text = provider.request_texts[0]
+        assert (
+            text.index("INSTRUCTIONS:")
+            < text.index("STEP TYPE:")
+            < text.index("STEP:")
+            < text.index("INPUTS:")
+            < text.index("RESULTS:")
+            < text.index("DYNAMICS:")
+            < text.index("PAGE STRUCTURE:")
+            < text.index("CODE:")
+        )  # the fixed compliance request order with the dynamics block in place
+        assert "mode = fast" in text  # the static binding keeps its INPUTS line
+        assert "s3cret" not in text  # the resolved value never reaches the request
+        assert '- vars.otp — a call input resolved fresh at every execution; read it as DYNAMICS["vars.otp"]' in text
+
 
 class TestCompliancePromptMirror:
     """Mirror test: the constant is the byte-equal copy of the CODEMANIFEST practice."""
@@ -276,3 +349,15 @@ class TestCompliancePromptMirror:
         practice = textwrap.dedent(block.group(1)).strip()
 
         assert practice == COMPLIANCE_PROMPT  # the frozen mirror — the constant changes only together with the manifest
+
+    def test_compliance_prompt_carries_the_dynamics_input_and_the_key_read_rule(self) -> None:
+        """The dynamics rule of the mirror — the equality alone would hide a both-sides edit."""
+        results_input = COMPLIANCE_PROMPT.index("- RESULTS: the declared result names")
+        dynamics_input = COMPLIANCE_PROMPT.index("- DYNAMICS: the dynamic references of the step")
+        assert results_input < dynamics_input  # the input line rides right after RESULTS
+        assert "one line per key with its source and its code-access form" in COMPLIANCE_PROMPT
+        assert (
+            '- The code reads a dynamic value through DYNAMICS["key"] — the DYNAMICS block lists every\n'
+            "  key with its source and access form; the value resolves at execution"
+        ) in COMPLIANCE_PROMPT
+        assert 'DYNAMICS["name"]' not in COMPLIANCE_PROMPT  # the rule reads through the key, never the bare name

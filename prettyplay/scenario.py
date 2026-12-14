@@ -261,7 +261,7 @@ class PrettyPlay:
         *,
         tries: int | None = None,
         delay: float | None = None,
-        vars: dict[str, str] | None = None,
+        vars: dict[str, object] | None = None,
         _scope: str | None = None,
     ) -> None:
         """Execute one action step sentence through the step cycle.
@@ -276,13 +276,17 @@ class PrettyPlay:
                 involvement.
             delay: keyword-only — the quiet pre-step pause in seconds,
                 non-negative, fractional allowed; ``None`` — no pause.
-            vars: keyword-only — the call-local string inputs of the step;
-                every value must be a string, otherwise the loud actionable
-                failure names the parameter, the received value and the
+            vars: keyword-only — the call-local inputs of the step, values
+                of any type as passed — a callable is never invoked by the
+                facade; a non-mapping value raises the loud actionable
+                failure naming the parameter, the received value and the
                 allowed form. ``None`` — no inputs; a separate namespace
                 from memory — ``{{ vars.name }}`` reads these values,
                 ``{{ name }}`` reads memory; call inputs never establish
-                memory.
+                memory. ``{% dynamic vars.name %}`` defers a value to
+                execution time: the render emits the ``<dynamic:vars.name>``
+                placeholder and every execution of the step's code resolves
+                the current value — a callable fires once per execution.
             _scope: keyword-only — the step scope: the shared cache
                 namespace of one page object; ``None`` — unscoped, the step
                 addresses exactly as before; a non-``None`` value validates
@@ -320,7 +324,7 @@ class PrettyPlay:
         *,
         tries: int | None = None,
         delay: float | None = None,
-        vars: dict[str, str] | None = None,
+        vars: dict[str, object] | None = None,
         _scope: str | None = None,
     ) -> None:
         """Execute one assertion step sentence through the step cycle.
@@ -335,8 +339,10 @@ class PrettyPlay:
                 involvement.
             delay: keyword-only — the quiet pre-step pause in seconds,
                 non-negative, fractional allowed; ``None`` — no pause.
-            vars: keyword-only — the call-local string inputs of the step,
-                validated exactly as :meth:`step`; ``None`` — no inputs.
+            vars: keyword-only — the call-local inputs of the step,
+                accepted exactly as :meth:`step` — values of any type as
+                passed, a callable resolved at every execution of the
+                step's code; ``None`` — no inputs.
             _scope: keyword-only — the step scope, validated exactly as
                 :meth:`step` — ring 1, before the page opens and before
                 any render or execution.

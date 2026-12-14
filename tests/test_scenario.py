@@ -19,6 +19,7 @@ from prettyplay.config import PrettyConfig, SiteConfig
 from prettyplay.driver import PageFacade
 from prettyplay.driver.session import PlaywrightWorker
 from prettyplay.engine.groups import GroupRecovery
+from prettyplay.engine.renderer import DynamicBinding
 from prettyplay.engine.steering import StepSteering
 from prettyplay.executor import StepExecutor
 from prettyplay.failures import (
@@ -112,6 +113,7 @@ class RecordingProvider(LLMProvider):
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -163,6 +165,7 @@ class GateHardFailingProvider(LLMProvider):
         group_prompt: str | None,
         inputs: dict[str, str] | None,
         declarations: list[str] | None,
+        dynamics: list[DynamicBinding] | None,
         snapshot: str,
         structure: str,
         page_url: str | None,
@@ -212,6 +215,7 @@ class GateHardFailingProvider(LLMProvider):
         step_type: str,
         inputs: dict[str, str],
         declarations: list[str],
+        dynamics: list[DynamicBinding] | None,
         code: str,
         attempt_history: list[str],
         structure: str = "",
@@ -422,6 +426,7 @@ class TestPrettyPlayContract:
             for parameter in parameters[1:]:  # tries/delay/vars/_scope — keyword-only, None defaults
                 assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
                 assert parameter.default is None
+            assert parameters[3].annotation == "dict[str, object] | None"  # vars — values of any type
 
     def test_group_method_signature_matches_contract(self) -> None:
         parameters = list(inspect.signature(PrettyPlay.group).parameters.values())[1:]
@@ -496,6 +501,7 @@ class TestStepGroupContract:
             for parameter in parameters[1:]:  # tries/delay/vars/_scope — keyword-only, None defaults
                 assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
                 assert parameter.default is None
+            assert parameters[3].annotation == "dict[str, object] | None"  # vars — values of any type
 
 
 class TestPrettyPlayLogic:
@@ -1544,8 +1550,8 @@ class TestStepParametersValidation:
         def group_step_with_zero_tries(test: PrettyPlay) -> None:
             test.group("p").step("x", tries=0)
 
-        def group_step_with_int_vars(test: PrettyPlay) -> None:
-            test.group("p").step("x", vars={"expected": 42})
+        def group_step_with_non_mapping_vars(test: PrettyPlay) -> None:
+            test.group("p").step("x", vars=[("a", "b")])
 
         cases: list[tuple[Callable[[PrettyPlay], None], tuple[str, ...]]] = [
             (lambda t: t.step("x", tries=0), ("tries", "0", "a positive integer")),
@@ -1554,18 +1560,16 @@ class TestStepParametersValidation:
             (lambda t: t.step("x", tries="3"), ("tries", "'3'", "a positive integer")),
             (lambda t: t.step("x", delay=-0.5), ("delay", "-0.5", "a non-negative number of seconds")),
             (lambda t: t.step("x", delay="slow"), ("delay", "'slow'", "a non-negative number of seconds")),
-            (lambda t: t.step("x", vars={"expected": 42}), ("vars", "42", "a string")),
-            (lambda t: t.step("x", vars={"expected": True}), ("vars", "True", "a string")),
             (lambda t: t.step("x", vars=[("a", "b")]), ("vars", "[('a', 'b')]", "a mapping of input names")),
             (lambda t: t.expect("x", tries=0), ("tries", "0", "a positive integer")),
             (lambda t: t.expect("x", delay=-1), ("delay", "-1", "a non-negative number of seconds")),
-            (lambda t: t.expect("x", vars={"expected": 3.5}), ("vars", "3.5", "a string")),
+            (lambda t: t.expect("x", vars="expected=3"), ("vars", "'expected=3'", "a mapping of input names")),
             (lambda t: t.group(""), ("group prompt", "empty")),
             (lambda t: t.group("p", speed=101), ("speed", "101", "0-100")),
             (lambda t: t.group("p", speed="fast"), ("speed", "'fast'", "0-100")),
             (lambda t: t.group("p", delay=-1), ("delay", "-1", "a non-negative number of seconds")),
             (group_step_with_zero_tries, ("tries", "0", "a positive integer")),
-            (group_step_with_int_vars, ("vars", "42", "a string")),
+            (group_step_with_non_mapping_vars, ("vars", "[('a', 'b')]", "a mapping of input names")),
         ]
 
         with scenario_on_tmp_cache(tmp_path):
@@ -1581,8 +1585,26 @@ class TestStepParametersValidation:
 
         executor.execute.assert_not_called()  # a bad value never reaches the executor
 
-    def test_facade_rejects_non_string_vars_value(self, tmp_path: Path) -> None:
-        """A non-string vars value fails at the call — no executor, no render, no page."""
+    def test_facade_accepts_any_typed_vars(self, tmp_path: Path) -> None:
+        """A call-local sentinel callable and an int ride the delegation verbatim — the owner-approved relaxation."""
+        executor = mock.Mock(name="executor")
+        bindings: dict[str, object] = {"otp": lambda: "111", "n": 7}
+
+        with scenario_on_tmp_cache(tmp_path):
+            test = PrettyPlay(CACHE_KEY)
+            test._executor = executor
+
+            with mock.patch.object(test._runtime, "open_page", return_value=FakePage()):
+                test.step("fill the code {% dynamic vars.otp %}", vars=bindings)
+
+        executor.execute.assert_called_once()  # no raise — previously rejected calls now pass through
+        delegated = executor.execute.call_args.kwargs["vars"]
+        assert delegated is bindings  # the same mapping — never copied
+        assert delegated["n"] == 7  # the int keeps its type
+        assert delegated["otp"] is bindings["otp"]  # the callable — never invoked by the facade
+
+    def test_non_mapping_vars_fails_loudly(self, tmp_path: Path) -> None:
+        """A non-mapping vars value fails at the call — no executor, no render, no page."""
         executor = mock.Mock(name="executor")
         opener = mock.Mock(name="open_page", return_value=FakePage())
 
@@ -1594,13 +1616,30 @@ class TestStepParametersValidation:
                 mock.patch.object(test._runtime, "open_page", opener),
                 pytest.raises(PrettyplayError) as excinfo,
             ):
-                test.step("open the page", vars={"expected": 42})
+                test.step("x {{ vars.a }}", vars=["not", "a", "mapping"])
 
-            for fragment in ("vars", "42", "a string"):  # the parameter, repr(value) and the allowed form
+            for fragment in ("vars", "['not', 'a', 'mapping']", "a mapping of input names"):  # param, value, form
                 assert fragment in str(excinfo.value), f"{fragment!r} missing from: {excinfo.value}"
 
         executor.execute.assert_not_called()  # the executor — render included — is never invoked
         opener.assert_not_called()  # no page opens for a rejected call
+
+    def test_facade_passes_non_string_vars_values_through(self, tmp_path: Path) -> None:
+        """Non-string vars values pass to the executor untouched — the facade never stringifies or invokes."""
+        executor = mock.Mock(name="executor")
+        opener = mock.Mock(name="open_page", return_value=FakePage())
+        bindings: dict[str, object] = {"expected": 42, "on": True}
+
+        with scenario_on_tmp_cache(tmp_path):
+            test = PrettyPlay(CACHE_KEY)
+            test._executor = executor
+
+            with mock.patch.object(test._runtime, "open_page", opener):
+                test.step("open the page", vars=bindings)
+
+        executor.execute.assert_called_once()  # the call proceeds — the values are the author's business
+        assert executor.execute.call_args.kwargs["vars"] is bindings
+        opener.assert_called_once()  # the page opens — the call was accepted
 
     def test_valid_vars_reach_the_executor_delegation_unchanged(self, tmp_path: Path) -> None:
         """Valid bindings ride the delegation by identity; ``None`` is the default."""

@@ -58,28 +58,24 @@ def _validate_delay(delay: float | None) -> None:
         raise PrettyplayError(f"invalid delay {delay!r} — a non-negative number of seconds, keyword-only")
 
 
-def _validate_vars(vars: dict[str, str] | None) -> None:
-    """Validate the call-local string inputs of one step; ``None`` — no inputs.
+def _validate_vars(vars: dict[str, object] | None) -> None:
+    """Validate the call-local inputs of one step; ``None`` — no inputs.
 
     Args:
-        vars: the declared input mapping of the step — every value must be
-            a string, bools never coerced; the names reach the template's
-            ``vars`` namespace at render time.
+        vars: the declared input mapping of the step — values of any type
+            pass through untouched (a callable is never invoked here; it
+            resolves at every execution of the step's code); the names
+            reach the template's ``vars`` namespace at render time.
 
     Raises:
-        PrettyplayError: the value is not a mapping or some value is not a
-            string — the loud failure names the parameter, the received
-            value and the allowed form.
+        PrettyplayError: the value is not a mapping — the loud failure
+            names the parameter, the received value and the allowed form.
     """
     if vars is None:
         return
 
     if not isinstance(vars, dict):
-        raise PrettyplayError(f"invalid vars {vars!r} — a mapping of input names to string values, keyword-only")
-
-    for value in vars.values():
-        if not isinstance(value, str):  # a bool is never a string — no coercion
-            raise PrettyplayError(f"invalid vars value {value!r} — every value must be a string, keyword-only")
+        raise PrettyplayError(f"invalid vars {vars!r} — a mapping of input names to values, keyword-only")
 
 
 class StepGroup:
@@ -201,7 +197,7 @@ class StepGroup:
         *,
         tries: int | None = None,
         delay: float | None = None,
-        vars: dict[str, str] | None = None,
+        vars: dict[str, object] | None = None,
         _scope: str | None = None,
     ) -> None:
         """Execute the action step ``text`` inside the group.
@@ -213,10 +209,12 @@ class StepGroup:
                 time-bounded settle mode of the polling settings.
             delay: keyword-only — the quiet pre-step pause in seconds;
                 ``None`` — no pause.
-            vars: keyword-only — the call-local string inputs of the step;
-                every value must be a string. ``None`` — no inputs; a
-                separate namespace from memory — ``{{ vars.name }}`` reads
-                these values at render time.
+            vars: keyword-only — the call-local inputs of the step, values
+                of any type as passed (a callable resolves at every
+                execution of the step's code, never here). ``None`` — no
+                inputs; a separate namespace from memory — ``{{ vars.name
+                }}`` reads these values at render time, ``{% dynamic
+                vars.name %}`` resolves them at execution time.
             _scope: keyword-only, NOT accepted per step inside a group —
                 the scope is set once on the group
                 (``group(..., _scope=...)``); ``None`` — no override
@@ -241,7 +239,7 @@ class StepGroup:
         *,
         tries: int | None = None,
         delay: float | None = None,
-        vars: dict[str, str] | None = None,
+        vars: dict[str, object] | None = None,
         _scope: str | None = None,
     ) -> None:
         """Execute the assertion step ``text`` inside the group — the same delegation, assertion kind.
@@ -253,10 +251,12 @@ class StepGroup:
                 time-bounded settle mode of the polling settings.
             delay: keyword-only — the quiet pre-step pause in seconds;
                 ``None`` — no pause.
-            vars: keyword-only — the call-local string inputs of the step;
-                every value must be a string. ``None`` — no inputs; a
-                separate namespace from memory — ``{{ vars.name }}`` reads
-                these values at render time.
+            vars: keyword-only — the call-local inputs of the step,
+                accepted exactly as on ``step`` — values of any type as
+                passed. ``None`` — no inputs; a separate namespace from
+                memory — ``{{ vars.name }}`` reads these values at render
+                time, ``{% dynamic vars.name %}`` resolves them at
+                execution time.
             _scope: keyword-only, rejected exactly as on ``step`` — the
                 scope is set once on the group.
 
@@ -278,7 +278,7 @@ class StepGroup:
         step_type: str,
         tries: int | None,
         delay: float | None,
-        vars: dict[str, str] | None,
+        vars: dict[str, object] | None,
     ) -> None:
         """Validate, pause and delegate one group step to the executor under the group's block scope.
 
@@ -289,8 +289,8 @@ class StepGroup:
                 the global polling settings govern the step.
             delay: the declared start pause of this execution; ``None`` —
                 no pause.
-            vars: the validated call-local string inputs of this
-                execution; ``None`` — no inputs.
+            vars: the validated call-local inputs of this execution;
+                ``None`` — no inputs.
 
         Raises:
             PrettyplayError: ``tries``, ``delay`` or ``vars`` is invalid.
